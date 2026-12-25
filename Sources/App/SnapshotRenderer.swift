@@ -1,0 +1,202 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+enum SnapshotRenderer {
+    static func renderAll(to directoryPath: String) throws {
+        let dirURL = URL(fileURLWithPath: directoryPath, isDirectory: true)
+        try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+
+        let fixedNow = Date(timeIntervalSince1970: 1_798_202_695) // 2026-12-25T12:44:55Z
+        let utc = TimeZone(secondsFromGMT: 0) ?? .current
+        let enUS = Locale(identifier: "en_US")
+
+        let normalStore = makeNormalStore(now: fixedNow)
+        let problemsStore = makeProblemsStore(now: fixedNow)
+
+        try renderSnapshot(
+            store: normalStore,
+            dark: false,
+            timeZone: utc,
+            locale: enUS,
+            outputURL: dirURL.appendingPathComponent("normal-light.png")
+        )
+        try renderSnapshot(
+            store: normalStore,
+            dark: true,
+            timeZone: utc,
+            locale: enUS,
+            outputURL: dirURL.appendingPathComponent("normal-dark.png")
+        )
+        try renderSnapshot(
+            store: problemsStore,
+            dark: false,
+            timeZone: utc,
+            locale: enUS,
+            outputURL: dirURL.appendingPathComponent("problems-light.png")
+        )
+    }
+
+    private static func makeNormalStore(now: Date) -> QuotaStore {
+        let store = QuotaStore(startLiveTimers: false)
+        store.now = now
+        let updated = now.addingTimeInterval(-120) // 2 min ago
+        store.lastRefreshFinishedAt = updated
+        store.launchAtLogin = true
+
+        store.states[.claude] = SourceState(
+            value: SourceQuota(
+                fiveHour: QuotaWindow(remainingPercent: 70, resetsAt: now.addingTimeInterval(3 * 3600 + 25 * 60)),
+                weekly: QuotaWindow(remainingPercent: 88, resetsAt: now.addingTimeInterval(2 * 86400 + 17 * 3600))
+            ),
+            lastUpdated: updated,
+            lastError: nil
+        )
+        store.states[.codex] = SourceState(
+            value: SourceQuota(
+                fiveHour: QuotaWindow(remainingPercent: 8, resetsAt: now.addingTimeInterval(1 * 3600 + 24 * 60)),
+                weekly: QuotaWindow(remainingPercent: 64, resetsAt: now.addingTimeInterval(6 * 86400 + 14 * 3600))
+            ),
+            lastUpdated: updated,
+            lastError: nil
+        )
+        store.states[.gemini] = SourceState(
+            value: SourceQuota(
+                fiveHour: QuotaWindow(remainingPercent: 90, resetsAt: now.addingTimeInterval(3 * 3600 + 45 * 60)),
+                weekly: QuotaWindow(remainingPercent: 19, resetsAt: now.addingTimeInterval(14 * 3600 + 8 * 60))
+            ),
+            lastUpdated: updated,
+            lastError: nil
+        )
+        store.deepSeek = SourceState(
+            value: DeepSeekBalance(
+                isAvailable: true,
+                balances: [DeepSeekBalanceInfo(currency: "USD", totalBalance: Decimal(string: "12.50")!)]
+            ),
+            lastUpdated: updated,
+            lastError: nil
+        )
+        return store
+    }
+
+    private static func makeProblemsStore(now: Date) -> QuotaStore {
+        let store = QuotaStore(startLiveTimers: false)
+        store.now = now
+        let updated = now.addingTimeInterval(-120) // 2 min ago
+        store.lastRefreshFinishedAt = updated
+        store.launchAtLogin = false
+
+        // Stale source with earlier reading
+        store.states[.claude] = SourceState(
+            value: SourceQuota(
+                fiveHour: QuotaWindow(remainingPercent: 61, resetsAt: now.addingTimeInterval(2 * 3600 + 10 * 60)),
+                weekly: QuotaWindow(remainingPercent: 88, resetsAt: now.addingTimeInterval(3 * 86400 + 5 * 3600))
+            ),
+            lastUpdated: now.addingTimeInterval(-22 * 60),
+            lastError: "Timed out after 30s"
+        )
+        // Under 10% (critical red)
+        store.states[.codex] = SourceState(
+            value: SourceQuota(
+                fiveHour: QuotaWindow(remainingPercent: 7, resetsAt: now.addingTimeInterval(42 * 60)),
+                weekly: QuotaWindow(remainingPercent: 41, resetsAt: now.addingTimeInterval(4 * 86400 + 2 * 3600))
+            ),
+            lastUpdated: updated,
+            lastError: nil
+        )
+        // Failed with no earlier reading
+        store.states[.gemini] = SourceState(
+            value: nil,
+            lastUpdated: nil,
+            lastError: "agy exited with code 1"
+        )
+        // DeepSeek needing a top-up
+        store.deepSeek = SourceState(
+            value: DeepSeekBalance(
+                isAvailable: false,
+                balances: [DeepSeekBalanceInfo(currency: "USD", totalBalance: Decimal(string: "0.00")!)]
+            ),
+            lastUpdated: updated,
+            lastError: nil
+        )
+        return store
+    }
+
+    private static func renderSnapshot(
+        store: QuotaStore,
+        dark: Bool,
+        timeZone: TimeZone,
+        locale: Locale,
+        outputURL: URL
+    ) throws {
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let rootView = QuotaPopoverView(
+            store: store,
+            timeZone: timeZone,
+            locale: locale,
+            onQuit: {}
+        )
+        .environment(\.colorScheme, dark ? .dark : .light)
+
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.appearance = appearance
+
+        // Compute natural height at 300 pt width
+        let targetWidth: CGFloat = 300
+        hostingView.frame = NSRect(x: 0, y: 0, width: targetWidth, height: 10)
+        hostingView.layoutSubtreeIfNeeded()
+        let fittingSize = hostingView.fittingSize
+        let size = NSSize(width: targetWidth, height: ceil(max(fittingSize.height, 100)))
+        hostingView.frame = NSRect(origin: .zero, size: size)
+
+        // Put into an offscreen window so AppKit controls and system colors resolve with exact appearance
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.appearance = appearance
+        window.isOpaque = true
+        window.backgroundColor = .windowBackgroundColor
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+
+        let scale = 2
+        let pixelWidth = Int(size.width) * scale
+        let pixelHeight = Int(size.height) * scale
+
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelWidth,
+            pixelsHigh: pixelHeight,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            throw FetchError.message("Failed to allocate bitmap representation")
+        }
+        rep.size = size
+
+        // Fill opaque background first, then draw view hierarchy into the 2x bitmap
+        appearance?.performAsCurrentDrawingAppearance {
+            if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = ctx
+                NSColor.windowBackgroundColor.setFill()
+                NSBezierPath(rect: NSRect(origin: .zero, size: size)).fill()
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            hostingView.cacheDisplay(in: hostingView.bounds, to: rep)
+        }
+
+        guard let pngData = rep.representation(using: .png, properties: [:]) else {
+            throw FetchError.message("Failed to encode PNG")
+        }
+        try pngData.write(to: outputURL)
+    }
+}

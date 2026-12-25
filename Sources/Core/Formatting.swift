@@ -1,0 +1,91 @@
+import Foundation
+
+public enum QuotaFormatting {
+    public static func formatCountdown(until resetDate: Date, now: Date) -> String {
+        let seconds = resetDate.timeIntervalSince(now)
+        if seconds <= 0 {
+            return "reset, refreshing"
+        }
+        let totalMinutes = Int(seconds / 60)
+        if totalMinutes < 1 {
+            return "resets in <1m"
+        }
+        if totalMinutes < 60 {
+            return "resets in \(totalMinutes)m"
+        }
+        let totalHours = totalMinutes / 60
+        if totalHours < 24 {
+            let minutes = totalMinutes % 60
+            if minutes == 0 {
+                return "resets in \(totalHours)h"
+            }
+            return "resets in \(totalHours)h \(minutes)m"
+        }
+        let days = totalHours / 24
+        let hours = totalHours % 24
+        if hours == 0 {
+            return "resets in \(days)d"
+        }
+        return "resets in \(days)d \(hours)h"
+    }
+
+    public static func formatRelativeAge(since date: Date, now: Date) -> String {
+        let seconds = max(0, now.timeIntervalSince(date))
+        if seconds < 60 {
+            return "just now"
+        }
+        let totalMinutes = Int(seconds / 60)
+        if totalMinutes < 60 {
+            return "\(totalMinutes) min ago"
+        }
+        let totalHours = totalMinutes / 60
+        if totalHours < 24 {
+            let minutes = totalMinutes % 60
+            if minutes == 0 {
+                return "\(totalHours)h ago"
+            }
+            return "\(totalHours)h \(minutes)m ago"
+        }
+        let days = totalHours / 24
+        return "\(days)d ago"
+    }
+
+    public static func formatUpdatedFooter(since date: Date?, now: Date, isRefreshing: Bool) -> String {
+        guard let date else {
+            return isRefreshing ? "Updating…" : "Not updated yet"
+        }
+        let age = formatRelativeAge(since: date, now: now)
+        if age == "just now" {
+            return "Updated just now"
+        }
+        return "Updated \(age)"
+    }
+
+    public static func formatExactTime(_ date: Date, timeZone: TimeZone = .current, locale: Locale = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    public static func formatISO8601(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.string(from: date)
+    }
+
+    public static func formatBalance(_ info: DeepSeekBalanceInfo) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 4
+        let number = NSDecimalNumber(decimal: info.totalBalance)
+        let amount = formatter.string(from: number) ?? "\(info.totalBalance)"
+        return "\(info.currency) \(amount)"
+    }
+}

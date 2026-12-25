@@ -1,0 +1,512 @@
+import Foundation
+
+// MARK: - Minimal Test Runner
+
+var totalTests = 0
+var failures: [String] = []
+
+@MainActor
+func test(_ name: String, _ body: () throws -> Void) {
+    totalTests += 1
+    do {
+        try body()
+    } catch {
+        failures.append("FAIL [\(name)]: unexpected error: \(error)")
+    }
+}
+
+@MainActor
+func expectEqual<T: Equatable>(
+    _ actual: T,
+    _ expected: T,
+    _ message: String = "",
+    file: String = #fileID,
+    line: Int = #line
+) {
+    if actual != expected {
+        let suffix = message.isEmpty ? "" : " (\(message))"
+        failures.append("FAIL \(file):\(line)\(suffix): expected \(expected), got \(actual)")
+    }
+}
+
+@MainActor
+func expectTrue(
+    _ condition: Bool,
+    _ message: String = "",
+    file: String = #fileID,
+    line: Int = #line
+) {
+    if !condition {
+        let suffix = message.isEmpty ? "" : ": \(message)"
+        failures.append("FAIL \(file):\(line)\(suffix)")
+    }
+}
+
+@MainActor
+func expectThrows(
+    _ message: String = "",
+    file: String = #fileID,
+    line: Int = #line,
+    _ body: () throws -> Void
+) {
+    do {
+        try body()
+        let suffix = message.isEmpty ? "" : " (\(message))"
+        failures.append("FAIL \(file):\(line)\(suffix): expected error, but succeeded")
+    } catch {
+        // Expected
+    }
+}
+
+@MainActor
+func expectThrowsError(
+    _ expected: ParseError,
+    _ message: String = "",
+    file: String = #fileID,
+    line: Int = #line,
+    _ body: () throws -> Void
+) {
+    do {
+        try body()
+        let suffix = message.isEmpty ? "" : " (\(message))"
+        failures.append("FAIL \(file):\(line)\(suffix): expected \(expected), but succeeded")
+    } catch let error as ParseError {
+        if error != expected {
+            let suffix = message.isEmpty ? "" : " (\(message))"
+            failures.append("FAIL \(file):\(line)\(suffix): expected \(expected), got \(error)")
+        }
+    } catch {
+        let suffix = message.isEmpty ? "" : " (\(message))"
+        failures.append("FAIL \(file):\(line)\(suffix): expected \(expected), got \(error)")
+    }
+}
+
+func makeDate(
+    _ year: Int,
+    _ month: Int,
+    _ day: Int,
+    _ hour: Int,
+    _ minute: Int,
+    _ second: Int = 0,
+    timeZone: TimeZone
+) -> Date {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = timeZone
+    let comps = DateComponents(
+        timeZone: timeZone,
+        year: year,
+        month: month,
+        day: day,
+        hour: hour,
+        minute: minute,
+        second: second
+    )
+    return cal.date(from: comps)!
+}
+
+func loadFixture(_ name: String) throws -> Data {
+    let url = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        .appendingPathComponent("Tests/fixtures/\(name)")
+    return try Data(contentsOf: url)
+}
+
+func loadFixtureString(_ name: String) throws -> String {
+    let data = try loadFixture(name)
+    return String(decoding: data, as: UTF8.self)
+}
+
+let utc = TimeZone(secondsFromGMT: 0)!
+let london = TimeZone(identifier: "Europe/London")!
+let newYork = TimeZone(identifier: "America/New_York")!
+let fixedNow = makeDate(2026, 12, 25, 12, 44, 55, timeZone: utc)
+
+// MARK: - 1. Fixture Tests
+
+test("Claude fixture parses used-to-remaining and dates") {
+    let text = try loadFixtureString("claude.txt")
+    let quota = try ClaudeParser.parse(text, now: fixedNow, defaultTimeZone: utc)
+
+    // 30% used -> 70% remaining, 12% used -> 88% remaining
+    expectEqual(quota.fiveHour?.remainingPercent, 70)
+    expectEqual(quota.fiveHour?.resetsAt, makeDate(2026, 12, 25, 16, 10, 0, timeZone: london))
+
+    expectEqual(quota.weekly?.remainingPercent, 88)
+    expectEqual(quota.weekly?.resetsAt, makeDate(2026, 12, 28, 6, 0, 0, timeZone: london))
+}
+
+test("Codex fixture parses used-to-remaining and ignores notifications") {
+    let text = try loadFixtureString("codex.jsonl")
+    let quota = try CodexParser.parse(text)
+
+    // 80% used -> 20% remaining (windowDurationMins 300)
+    expectEqual(quota.fiveHour?.remainingPercent, 20)
+    expectEqual(quota.fiveHour?.resetsAt, Date(timeIntervalSince1970: 1_798_203_570))
+
+    // 35% used -> 65% remaining (windowDurationMins 10080)
+    expectEqual(quota.weekly?.remainingPercent, 65)
+    expectEqual(quota.weekly?.resetsAt, Date(timeIntervalSince1970: 1_798_772_239))
+}
+
+test("agy fixture parses only Gemini Models rows (already remaining)") {
+    let text = try loadFixtureString("agy.txt")
+    let quota = try AgyParser.parse(text)
+
+    expectEqual(quota.fiveHour?.remainingPercent, 90)
+    expectEqual(quota.fiveHour?.resetsAt, makeDate(2026, 12, 25, 16, 30, 19, timeZone: utc))
+
+    expectEqual(quota.weekly?.remainingPercent, 75)
+    expectEqual(quota.weekly?.resetsAt, makeDate(2026, 12, 26, 2, 53, 9, timeZone: utc))
+}
+
+test("DeepSeek fixture parses balance and availability") {
+    let data = try loadFixture("deepseek.json")
+    let balance = try DeepSeekParser.parse(data)
+
+    expectEqual(balance.isAvailable, true)
+    expectEqual(balance.balances, [
+        DeepSeekBalanceInfo(currency: "USD", totalBalance: Decimal(string: "12.50")!)
+    ])
+}
+
+// MARK: - 2. Claude Parser Edge Cases
+
+test("Claude time-only reset (no date) picks today when ahead") {
+    let line = "Current session: 40% used · resets 4:10pm (Europe/London)"
+    let quota = try ClaudeParser.parse(line, now: fixedNow, defaultTimeZone: utc)
+    expectEqual(quota.fiveHour?.remainingPercent, 60)
+    expectEqual(quota.fiveHour?.resetsAt, makeDate(2026, 12, 25, 16, 10, 0, timeZone: london))
+    expectEqual(quota.weekly, nil)
+}
+
+test("Claude time-only reset just passed within 1 hour stays today") {
+    let now = makeDate(2026, 12, 25, 16, 45, 0, timeZone: london) // 35 min after 4:10pm
+    let line = "Current session: 90% used · resets 4:10pm (Europe/London)"
+    let quota = try ClaudeParser.parse(line, now: now, defaultTimeZone: utc)
+    expectEqual(quota.fiveHour?.remainingPercent, 10)
+    expectEqual(quota.fiveHour?.resetsAt, makeDate(2026, 12, 25, 16, 10, 0, timeZone: london))
+    expectTrue(quota.fiveHour!.isReset(at: now), "Just-passed reset should be marked as reset")
+}
+
+test("Claude time-only reset over 1 hour past rolls to next day") {
+    let now = makeDate(2026, 12, 25, 17, 15, 0, timeZone: london) // 65 min after 4:10pm
+    let line = "Current session: 20% used · resets 4:10pm (Europe/London)"
+    let quota = try ClaudeParser.parse(line, now: now, defaultTimeZone: utc)
+    expectEqual(quota.fiveHour?.resetsAt, makeDate(2026, 12, 26, 16, 10, 0, timeZone: london))
+}
+
+test("Claude date reset just passed within 1 hour does not jump a year") {
+    let now = makeDate(2026, 12, 25, 16, 50, 0, timeZone: london) // 40 min after 4:10pm
+    let line = "Current session: 100% used · resets Dec 25 at 4:10pm (Europe/London)"
+    let quota = try ClaudeParser.parse(line, now: now, defaultTimeZone: utc)
+    expectEqual(quota.fiveHour?.remainingPercent, 0)
+    expectEqual(quota.fiveHour?.resetsAt, makeDate(2026, 12, 25, 16, 10, 0, timeZone: london))
+}
+
+test("Claude date reset across New Year forward") {
+    let now = makeDate(2026, 12, 30, 12, 0, 0, timeZone: utc)
+    let line = "Current week (all models): 12% used · resets Jan 2 at 6am (UTC)"
+    let quota = try ClaudeParser.parse(line, now: now, defaultTimeZone: london)
+    expectEqual(quota.weekly?.remainingPercent, 88)
+    expectEqual(quota.weekly?.resetsAt, makeDate(2027, 1, 2, 6, 0, 0, timeZone: utc))
+}
+
+test("Claude date reset across New Year backward (just-passed Dec 31)") {
+    let now = makeDate(2027, 1, 1, 0, 30, 0, timeZone: utc)
+    let line = "Current session: 50% used · resets Dec 31 at 11:50pm (UTC)"
+    let quota = try ClaudeParser.parse(line, now: now, defaultTimeZone: london)
+    expectEqual(quota.fiveHour?.resetsAt, makeDate(2026, 12, 31, 23, 50, 0, timeZone: utc))
+}
+
+test("Claude date reset uses defaultTimeZone when zone omitted and honors named zone") {
+    let line1 = "Current session: 0% used · resets 12am"
+    let q1 = try ClaudeParser.parse(line1, now: makeDate(2026, 12, 25, 22, 0, 0, timeZone: newYork), defaultTimeZone: newYork)
+    expectEqual(q1.fiveHour?.remainingPercent, 100)
+    expectEqual(q1.fiveHour?.resetsAt, makeDate(2026, 12, 26, 0, 0, 0, timeZone: newYork))
+
+    let line2 = "Current session: 25% used · resets Dec 25 at 12:30pm (America/New_York)"
+    let q2 = try ClaudeParser.parse(line2, now: makeDate(2026, 12, 25, 10, 0, 0, timeZone: newYork), defaultTimeZone: utc)
+    expectEqual(q2.fiveHour?.resetsAt, makeDate(2026, 12, 25, 12, 30, 0, timeZone: newYork))
+}
+
+test("Claude missing or unreadable reset keeps percentage and leaves reset nil") {
+    let text = """
+    Current session: 33% used · 1h of 5h
+    Current week (all models): 10% used · resets someday soon (Mars/Olympus)
+    """
+    let quota = try ClaudeParser.parse(text, now: fixedNow, defaultTimeZone: utc)
+    expectEqual(quota.fiveHour?.remainingPercent, 67)
+    expectEqual(quota.fiveHour?.resetsAt, nil)
+    expectEqual(quota.weekly?.remainingPercent, 90)
+    expectEqual(quota.weekly?.resetsAt, nil)
+}
+
+test("Claude rejects out-of-range percentages, empty and garbage input") {
+    expectThrowsError(.percentageOutOfRange(101)) {
+        _ = try ClaudeParser.parse("Current session: 101% used", now: fixedNow, defaultTimeZone: utc)
+    }
+    expectThrowsError(.percentageOutOfRange(-5)) {
+        _ = try ClaudeParser.parse("Current session: -5% used", now: fixedNow, defaultTimeZone: utc)
+    }
+    expectThrowsError(.emptyInput) {
+        _ = try ClaudeParser.parse("   \n  ", now: fixedNow, defaultTimeZone: utc)
+    }
+    expectThrows {
+        _ = try ClaudeParser.parse("some random garbage without usage info", now: fixedNow, defaultTimeZone: utc)
+    }
+}
+
+// MARK: - 3. Codex Parser Edge Cases
+
+test("Codex identifies windows by windowDurationMins even when swapped") {
+    let input = """
+    warning: noisy non-json startup line
+    {"method":"notification/hello","params":{}}
+    {"id":2,"result":{"rateLimits":{"primary":{"usedPercent":15,"windowDurationMins":10080,"resetsAt":1800000000},"secondary":{"usedPercent":60,"windowDurationMins":300,"resetsAt":1799000000}}}}
+    trailing garbage
+    """
+    let quota = try CodexParser.parse(input)
+    expectEqual(quota.fiveHour?.remainingPercent, 40)
+    expectEqual(quota.fiveHour?.resetsAt, Date(timeIntervalSince1970: 1_799_000_000))
+    expectEqual(quota.weekly?.remainingPercent, 85)
+    expectEqual(quota.weekly?.resetsAt, Date(timeIntervalSince1970: 1_800_000_000))
+}
+
+test("Codex allows either primary or secondary to be null") {
+    let onlyFiveHour = #"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":30,"windowDurationMins":300,"resetsAt":1799000000},"secondary":null}}}"#
+    let q1 = try CodexParser.parse(onlyFiveHour)
+    expectEqual(q1.fiveHour?.remainingPercent, 70)
+    expectEqual(q1.weekly, nil)
+
+    let onlyWeekly = #"{"id":2,"result":{"rateLimits":{"primary":null,"secondary":{"usedPercent":45,"windowDurationMins":10080,"resetsAt":1800000000}}}}"#
+    let q2 = try CodexParser.parse(onlyWeekly)
+    expectEqual(q2.fiveHour, nil)
+    expectEqual(q2.weekly?.remainingPercent, 55)
+}
+
+test("Codex fails when both windows are null or on JSON-RPC error response") {
+    let bothNull = #"{"id":2,"result":{"rateLimits":{"primary":null,"secondary":null}}}"#
+    expectThrows {
+        _ = try CodexParser.parse(bothNull)
+    }
+
+    let errResp = #"{"id":2,"error":{"code":-32000,"message":"Not authenticated"}}"#
+    expectThrowsError(.remoteError("Not authenticated")) {
+        _ = try CodexParser.parse(errResp)
+    }
+}
+
+test("Codex rejects out-of-range percentage, empty and garbage input") {
+    let badPct = #"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":105,"windowDurationMins":300,"resetsAt":1799000000},"secondary":null}}}"#
+    expectThrowsError(.percentageOutOfRange(105)) {
+        _ = try CodexParser.parse(badPct)
+    }
+    let negPct = #"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":-1,"windowDurationMins":300,"resetsAt":1799000000},"secondary":null}}}"#
+    expectThrowsError(.percentageOutOfRange(-1)) {
+        _ = try CodexParser.parse(negPct)
+    }
+    expectThrowsError(.emptyInput) {
+        _ = try CodexParser.parse("")
+    }
+    expectThrows {
+        _ = try CodexParser.parse("not json at all\n{\"id\":1,\"result\":{}}")
+    }
+}
+
+test("Codex isResponseId2 helper distinguishes id 2 from notifications and id 1") {
+    expectTrue(CodexParser.isResponseId2(#"{"id":2,"result":{}}"#))
+    expectTrue(CodexParser.isResponseId2(#"{"id":2,"error":{"message":"boom"}}"#))
+    expectTrue(!CodexParser.isResponseId2(#"{"id":1,"result":{}}"#))
+    expectTrue(!CodexParser.isResponseId2(#"{"method":"skills/changed"}"#))
+    expectTrue(!CodexParser.isResponseId2("not json"))
+}
+
+// MARK: - 4. agy Parser Edge Cases
+
+test("agy fails when Gemini Models rows are missing even if other models exist") {
+    let onlyOther = """
+    Claude and GPT models\tWeekly Limit Remaining\t8%\t2027-01-01T03:22:20Z
+    Claude and GPT models\tFive Hour Limit Remaining\t16%\t2026-12-25T13:24:33Z
+    """
+    expectThrows {
+        _ = try AgyParser.parse(onlyOther)
+    }
+}
+
+test("agy rejects out-of-range percentage, empty and garbage input") {
+    expectThrowsError(.percentageOutOfRange(101)) {
+        _ = try AgyParser.parse("Gemini Models\tFive Hour Limit Remaining\t101%\t2026-12-25T16:30:19Z")
+    }
+    expectThrowsError(.percentageOutOfRange(-1)) {
+        _ = try AgyParser.parse("Gemini Models\tWeekly Limit Remaining\t-1%\t2026-12-26T02:53:09Z")
+    }
+    expectThrowsError(.emptyInput) {
+        _ = try AgyParser.parse(" \n ")
+    }
+    expectThrows {
+        _ = try AgyParser.parse("random garbage text")
+    }
+}
+
+// MARK: - 5. DeepSeek Parser Edge Cases
+
+test("DeepSeek parses two currencies and is_available false") {
+    let json = """
+    {"is_available":false,"balance_infos":[{"currency":"USD","total_balance":"0.00"},{"currency":"CNY","total_balance":"12.50"}]}
+    """
+    let balance = try DeepSeekParser.parse(Data(json.utf8))
+    expectEqual(balance.isAvailable, false)
+    expectEqual(balance.balances, [
+        DeepSeekBalanceInfo(currency: "USD", totalBalance: Decimal(string: "0.00")!),
+        DeepSeekBalanceInfo(currency: "CNY", totalBalance: Decimal(string: "12.50")!)
+    ])
+    expectEqual(QuotaFormatting.formatBalance(balance.balances[0]), "USD 0.00")
+    expectEqual(QuotaFormatting.formatBalance(balance.balances[1]), "CNY 12.50")
+}
+
+test("DeepSeek rejects malformed amounts, empty and garbage input") {
+    expectThrowsError(.emptyInput) {
+        _ = try DeepSeekParser.parse(Data())
+    }
+    expectThrows {
+        _ = try DeepSeekParser.parse(Data("not json".utf8))
+    }
+    expectThrows {
+        _ = try DeepSeekParser.parse(Data(#"{"is_available":true,"balance_infos":[{"currency":"USD","total_balance":"12.50abc"}]}"#.utf8))
+    }
+    expectThrows {
+        _ = try DeepSeekParser.parse(Data(#"{"is_available":true,"balance_infos":[]}"#.utf8))
+    }
+}
+
+test("DeepSeek settings parser extracts API_KEY and fails cleanly when missing") {
+    let valid = Data(#"{"env":{"API_KEY":"sk-test-123"}}"#.utf8)
+    expectEqual(try DeepSeekSettingsParser.parseAPIKey(from: valid), "sk-test-123")
+
+    expectThrows {
+        _ = try DeepSeekSettingsParser.parseAPIKey(from: Data(#"{"env":{}}"#.utf8))
+    }
+    expectThrows {
+        _ = try DeepSeekSettingsParser.parseAPIKey(from: Data())
+    }
+}
+
+// MARK: - 6. Menu Bar Title, Thresholds, Staleness & Reset Rules
+
+test("Menu bar title picks lowest 5-hour remaining percentage") {
+    let fresh = fixedNow.addingTimeInterval(-60)
+    let future = fixedNow.addingTimeInterval(3600)
+    let states: [QuotaSource: SourceState<SourceQuota>] = [
+        .claude: SourceState(
+            value: SourceQuota(
+                fiveHour: QuotaWindow(remainingPercent: 84, resetsAt: future),
+                weekly: QuotaWindow(remainingPercent: 5, resetsAt: future) // weekly ignored for title
+            ),
+            lastUpdated: fresh
+        ),
+        .codex: SourceState(
+            value: SourceQuota(
+                fiveHour: QuotaWindow(remainingPercent: 23, resetsAt: future),
+                weekly: QuotaWindow(remainingPercent: 72, resetsAt: future)
+            ),
+            lastUpdated: fresh
+        ),
+        .gemini: SourceState(
+            value: SourceQuota(
+                fiveHour: QuotaWindow(remainingPercent: 95, resetsAt: future),
+                weekly: QuotaWindow(remainingPercent: 83, resetsAt: future)
+            ),
+            lastUpdated: fresh
+        )
+    ]
+
+    let title = QuotaRules.menuBarPresentation(states: states, now: fixedNow)
+    expectEqual(title.title, "Codex 23%")
+    expectEqual(title.severity, .warning)
+    expectEqual(title.source, .codex)
+    expectEqual(title.remainingPercent, 23)
+}
+
+test("Menu bar severity edges: 25 normal, 24 orange, 10 orange, 9 red") {
+    expectEqual(QuotaRules.severity(forRemainingPercent: 25), .normal)
+    expectEqual(QuotaRules.severity(forRemainingPercent: 24), .warning)
+    expectEqual(QuotaRules.severity(forRemainingPercent: 10), .warning)
+    expectEqual(QuotaRules.severity(forRemainingPercent: 9), .critical)
+    expectEqual(QuotaRules.severity(forRemainingPercent: 0), .critical)
+}
+
+test("Menu bar skips failed, stale (>15 min), and already-reset readings") {
+    let future = fixedNow.addingTimeInterval(3600)
+    let past = fixedNow.addingTimeInterval(-10)
+
+    let states: [QuotaSource: SourceState<SourceQuota>] = [
+        // Failed on last refresh (even though value exists and is lowest)
+        .claude: SourceState(
+            value: SourceQuota(fiveHour: QuotaWindow(remainingPercent: 5, resetsAt: future), weekly: nil),
+            lastUpdated: fixedNow.addingTimeInterval(-60),
+            lastError: "Timed out"
+        ),
+        // Stale: 15 min + 1 sec old
+        .codex: SourceState(
+            value: SourceQuota(fiveHour: QuotaWindow(remainingPercent: 8, resetsAt: future), weekly: nil),
+            lastUpdated: fixedNow.addingTimeInterval(-(15 * 60 + 1)),
+            lastError: nil
+        ),
+        // Already reset
+        .gemini: SourceState(
+            value: SourceQuota(fiveHour: QuotaWindow(remainingPercent: 12, resetsAt: past), weekly: nil),
+            lastUpdated: fixedNow.addingTimeInterval(-60),
+            lastError: nil
+        )
+    ]
+
+    let noneUsable = QuotaRules.menuBarPresentation(states: states, now: fixedNow)
+    expectEqual(noneUsable.title, "–")
+    expectEqual(noneUsable.severity, .normal)
+    expectEqual(noneUsable.source, nil)
+
+    // Exactly 15 min old (900 s) is NOT older than 15 min -> still usable
+    var edgeStates = states
+    edgeStates[.codex] = SourceState(
+        value: SourceQuota(fiveHour: QuotaWindow(remainingPercent: 9, resetsAt: future), weekly: nil),
+        lastUpdated: fixedNow.addingTimeInterval(-(15 * 60)),
+        lastError: nil
+    )
+    let atBoundary = QuotaRules.menuBarPresentation(states: edgeStates, now: fixedNow)
+    expectEqual(atBoundary.title, "Codex 9%")
+    expectEqual(atBoundary.severity, .critical)
+}
+
+// MARK: - 7. Countdown & Relative Age Formatting
+
+test("Countdown formatting covers past, <1m, minutes, hours+minutes, and days+hours beyond 24h") {
+    expectEqual(QuotaFormatting.formatCountdown(until: fixedNow.addingTimeInterval(-5), now: fixedNow), "reset, refreshing")
+    expectEqual(QuotaFormatting.formatCountdown(until: fixedNow, now: fixedNow), "reset, refreshing")
+    expectEqual(QuotaFormatting.formatCountdown(until: fixedNow.addingTimeInterval(30), now: fixedNow), "resets in <1m")
+    expectEqual(QuotaFormatting.formatCountdown(until: fixedNow.addingTimeInterval(45 * 60), now: fixedNow), "resets in 45m")
+    expectEqual(QuotaFormatting.formatCountdown(until: fixedNow.addingTimeInterval(60 * 60), now: fixedNow), "resets in 1h")
+    expectEqual(QuotaFormatting.formatCountdown(until: fixedNow.addingTimeInterval(84 * 60), now: fixedNow), "resets in 1h 24m")
+    expectEqual(QuotaFormatting.formatCountdown(until: fixedNow.addingTimeInterval(23 * 3600 + 59 * 60), now: fixedNow), "resets in 23h 59m")
+    expectEqual(QuotaFormatting.formatCountdown(until: fixedNow.addingTimeInterval(24 * 3600), now: fixedNow), "resets in 1d")
+    expectEqual(QuotaFormatting.formatCountdown(until: fixedNow.addingTimeInterval(2 * 86400 + 14 * 3600 + 35 * 60), now: fixedNow), "resets in 2d 14h")
+}
+
+test("Relative age and footer formatting") {
+    expectEqual(QuotaFormatting.formatUpdatedFooter(since: nil, now: fixedNow, isRefreshing: true), "Updating…")
+    expectEqual(QuotaFormatting.formatUpdatedFooter(since: nil, now: fixedNow, isRefreshing: false), "Not updated yet")
+    expectEqual(QuotaFormatting.formatUpdatedFooter(since: fixedNow.addingTimeInterval(-20), now: fixedNow, isRefreshing: false), "Updated just now")
+    expectEqual(QuotaFormatting.formatUpdatedFooter(since: fixedNow.addingTimeInterval(-120), now: fixedNow, isRefreshing: false), "Updated 2 min ago")
+    expectEqual(QuotaFormatting.formatRelativeAge(since: fixedNow.addingTimeInterval(-90 * 60), now: fixedNow), "1h 30m ago")
+}
+
+// MARK: - Summary
+
+if failures.isEmpty {
+    print("PASS: \(totalTests) tests passed.")
+    exit(0)
+} else {
+    for failure in failures {
+        fputs("\(failure)\n", stderr)
+    }
+    fputs("FAILED: \(failures.count) assertion(s) failed across \(totalTests) tests.\n", stderr)
+    exit(1)
+}
