@@ -1,0 +1,12 @@
+You are currently using your subscription to power your Claude Code usage
+
+Current session: 30% used · 1h 34m of 5h · resets Dec 25 at 4:10pm (Europe/London)
+Current week (all models): 12% used · day 5 of 7 · resets Dec 28 at 6am (Europe/London)
+
+What's contributing to your usage?
+Approximate · sessions on this machine only · shares overlap
+
+Last 24h · 100 requests · 10 sessions
+  50%  Start fresh when you switch tasks · run /clear
+  Top skills: /example 3%
+  Top subagents: general-purpose 4%
