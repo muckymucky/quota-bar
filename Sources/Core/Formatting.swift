@@ -77,6 +77,22 @@ public enum QuotaFormatting {
         return formatter.string(from: date)
     }
 
+    /// 950, 12K, 1.4M, 238M: one decimal below ten.
+    public static func formatTokenCount(_ count: Int) -> String {
+        var value = Double(count)
+        var unit = ""
+        for next in ["K", "M", "B"] where value.rounded() >= 1000 {
+            value /= 1000
+            unit = next
+        }
+        let decimals = !unit.isEmpty && value < 9.95 ? 1 : 0
+        return String(format: "%.\(decimals)f", value) + unit
+    }
+
+    public static func formatTokenBreakdown(_ tokens: TokenUsage) -> String {
+        "New input \(formatTokenCount(tokens.input)) · cached \(formatTokenCount(tokens.cached)) · output \(formatTokenCount(tokens.output))"
+    }
+
     public static func formatBalance(_ info: DeepSeekBalanceInfo) -> String {
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

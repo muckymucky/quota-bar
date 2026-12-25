@@ -78,6 +78,10 @@ public enum QuotaRules {
     ) -> [String] {
         var lines: [String] = []
 
+        func tokenField(_ window: QuotaWindow) -> String {
+            window.tokens.map { "\($0.total) tokens" } ?? "tokens unknown"
+        }
+
         for source in QuotaSource.allCases {
             let state = states[source] ?? SourceState()
             if let error = state.lastError, state.value == nil {
@@ -87,11 +91,11 @@ public enum QuotaRules {
             if let quota = state.value {
                 if let fiveHour = quota.fiveHour {
                     let resetStr = fiveHour.resetsAt.map(QuotaFormatting.formatISO8601) ?? "unknown"
-                    lines.append("\(source.displayName)\t5-hour\t\(fiveHour.remainingPercent)% left\t\(resetStr)")
+                    lines.append("\(source.displayName)\t5-hour\t\(fiveHour.remainingPercent)% left\t\(resetStr)\t\(tokenField(fiveHour))")
                 }
                 if let weekly = quota.weekly {
                     let resetStr = weekly.resetsAt.map(QuotaFormatting.formatISO8601) ?? "unknown"
-                    lines.append("\(source.displayName)\tweekly\t\(weekly.remainingPercent)% left\t\(resetStr)")
+                    lines.append("\(source.displayName)\tweekly\t\(weekly.remainingPercent)% left\t\(resetStr)\t\(tokenField(weekly))")
                 }
                 if let error = state.lastError {
                     lines.append("\(source.displayName)\terror\t\(error)")

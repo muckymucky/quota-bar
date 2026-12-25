@@ -348,7 +348,7 @@ enum QuotaFetchers {
             }
             let text = String(data: output.stdout, encoding: .utf8) ?? ""
             let quota = try ClaudeParser.parse(text, now: Date(), defaultTimeZone: .current)
-            return .success(quota)
+            return .success(TokenReader.addTokens(to: quota, source: .claude))
         } catch {
             return .failure(.message(ProcessEnvironment.truncateError(error.localizedDescription)))
         }
@@ -358,7 +358,7 @@ enum QuotaFetchers {
         do {
             let output = try await SubprocessRunner.runCodexRateLimits()
             let quota = try CodexParser.parse(output)
-            return .success(quota)
+            return .success(TokenReader.addTokens(to: quota, source: .codex))
         } catch {
             return .failure(.message(ProcessEnvironment.truncateError(error.localizedDescription)))
         }
@@ -377,7 +377,7 @@ enum QuotaFetchers {
             }
             let text = String(data: output.stdout, encoding: .utf8) ?? ""
             let quota = try AgyParser.parse(text)
-            return .success(quota)
+            return .success(TokenReader.addTokens(to: quota, source: .gemini))
         } catch {
             return .failure(.message(ProcessEnvironment.truncateError(error.localizedDescription)))
         }

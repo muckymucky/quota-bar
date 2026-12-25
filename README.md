@@ -18,6 +18,10 @@ build/QuotaBar.app/Contents/MacOS/QuotaBar --snapshot build/snap
 build/QuotaBar.app/Contents/MacOS/QuotaBar --enable-login-item
 ```
 
+## Tokens
+
+Each window shows the tokens used since it opened, counted from the logs on this Mac: `~/.claude/projects`, `~/.codex/sessions` and `archived_sessions`, and `~/.gemini/antigravity-cli/conversations`. The total includes cached input; hover for the split. Use on other devices isn't counted. `--dump` prints the total as the last column.
+
 ## Sources
 
 - **Claude**: `~/.local/bin/claude -p /usage` (converted from % used to % left)

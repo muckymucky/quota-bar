@@ -148,15 +148,21 @@ private struct QuotaWindowRow: View {
                     QuotaBarTrack(fraction: Double(window.remainingPercent) / 100.0, fillColor: fillColor)
                         .accessibilityLabel(accessibilityText(percent: window.remainingPercent, countdown: countdown))
 
-                    if let countdown {
-                        HStack {
-                            Spacer()
+                    HStack {
+                        if let tokens = window.tokens {
+                            Text("\(QuotaFormatting.formatTokenCount(tokens.total)) tokens used")
+                                .help("\(QuotaFormatting.formatTokenBreakdown(tokens))\nCounted from the logs on this Mac")
+                        } else {
+                            Text("Tokens unavailable")
+                        }
+                        Spacer()
+                        if let countdown {
                             Text(countdown)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
                                 .help(exactTime ?? "")
                         }
                     }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 }
             }
         } else {

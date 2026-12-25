@@ -46,24 +46,24 @@ enum SnapshotRenderer {
 
         store.states[.claude] = SourceState(
             value: SourceQuota(
-                fiveHour: QuotaWindow(remainingPercent: 70, resetsAt: now.addingTimeInterval(3 * 3600 + 25 * 60)),
-                weekly: QuotaWindow(remainingPercent: 88, resetsAt: now.addingTimeInterval(2 * 86400 + 17 * 3600))
+                fiveHour: QuotaWindow(remainingPercent: 70, resetsAt: now.addingTimeInterval(3 * 3600 + 25 * 60), tokens: TokenUsage(input: 500_000, cached: 20_000_000, output: 200_000)),
+                weekly: QuotaWindow(remainingPercent: 88, resetsAt: now.addingTimeInterval(2 * 86400 + 17 * 3600), tokens: TokenUsage(input: 3_000_000, cached: 120_000_000, output: 1_000_000))
             ),
             lastUpdated: updated,
             lastError: nil
         )
         store.states[.codex] = SourceState(
             value: SourceQuota(
-                fiveHour: QuotaWindow(remainingPercent: 8, resetsAt: now.addingTimeInterval(1 * 3600 + 24 * 60)),
-                weekly: QuotaWindow(remainingPercent: 64, resetsAt: now.addingTimeInterval(6 * 86400 + 14 * 3600))
+                fiveHour: QuotaWindow(remainingPercent: 8, resetsAt: now.addingTimeInterval(1 * 3600 + 24 * 60), tokens: TokenUsage(input: 200_000, cached: 10_000_000, output: 50_000)),
+                weekly: QuotaWindow(remainingPercent: 64, resetsAt: now.addingTimeInterval(6 * 86400 + 14 * 3600), tokens: TokenUsage(input: 2_000_000, cached: 60_000_000, output: 200_000))
             ),
             lastUpdated: updated,
             lastError: nil
         )
         store.states[.gemini] = SourceState(
             value: SourceQuota(
-                fiveHour: QuotaWindow(remainingPercent: 90, resetsAt: now.addingTimeInterval(3 * 3600 + 45 * 60)),
-                weekly: QuotaWindow(remainingPercent: 19, resetsAt: now.addingTimeInterval(14 * 3600 + 8 * 60))
+                fiveHour: QuotaWindow(remainingPercent: 90, resetsAt: now.addingTimeInterval(3 * 3600 + 45 * 60), tokens: TokenUsage(input: 50_000, cached: 800_000, output: 10_000)),
+                weekly: QuotaWindow(remainingPercent: 19, resetsAt: now.addingTimeInterval(14 * 3600 + 8 * 60), tokens: TokenUsage(input: 5_000_000, cached: 200_000_000, output: 2_000_000))
             ),
             lastUpdated: updated,
             lastError: nil
@@ -89,8 +89,8 @@ enum SnapshotRenderer {
         // Stale source with earlier reading
         store.states[.claude] = SourceState(
             value: SourceQuota(
-                fiveHour: QuotaWindow(remainingPercent: 61, resetsAt: now.addingTimeInterval(2 * 3600 + 10 * 60)),
-                weekly: QuotaWindow(remainingPercent: 88, resetsAt: now.addingTimeInterval(3 * 86400 + 5 * 3600))
+                fiveHour: QuotaWindow(remainingPercent: 61, resetsAt: now.addingTimeInterval(2 * 3600 + 10 * 60), tokens: TokenUsage(input: 940_000, cached: 41_000_000, output: 310_000)),
+                weekly: QuotaWindow(remainingPercent: 88, resetsAt: now.addingTimeInterval(3 * 86400 + 5 * 3600), tokens: TokenUsage(input: 6_400_000, cached: 251_000_000, output: 1_800_000))
             ),
             lastUpdated: now.addingTimeInterval(-22 * 60),
             lastError: "Timed out after 30s"

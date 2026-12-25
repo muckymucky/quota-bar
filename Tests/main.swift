@@ -498,6 +498,96 @@ test("Relative age and footer formatting") {
     expectEqual(QuotaFormatting.formatRelativeAge(since: fixedNow.addingTimeInterval(-90 * 60), now: fixedNow), "1h 30m ago")
 }
 
+// MARK: - 8. Token Counting
+
+private func at(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
+
+test("Claude log lines give input, cached and output, and skip DeepSeek and unrelated lines") {
+    func line(model: String, type: String = "assistant") -> Data {
+        Data(#"{"type":"\#(type)","timestamp":"2026-12-25T21:45:15.074Z","message":{"id":"msg_1","model":"\#(model)","usage":{"input_tokens":2,"cache_creation_input_tokens":1709,"cache_read_input_tokens":51179,"output_tokens":814}}}"#.utf8)
+    }
+    let parsed = ClaudeTokenLog.parse(line(model: "claude-opus-5-6"))
+    expectEqual(parsed?.id, "msg_1")
+    expectEqual(parsed?.event.usage, TokenUsage(input: 1711, cached: 51179, output: 814))
+    expectEqual(parsed?.event.usage.total, 53704)
+    expectEqual(parsed.map { Int($0.event.date.timeIntervalSince1970) }, Int(at("2026-12-25T21:45:15Z").timeIntervalSince1970))
+    expectTrue(ClaudeTokenLog.parse(line(model: "deepseek-v4-pro")) == nil, "DeepSeek runs aren't Claude's")
+    expectTrue(ClaudeTokenLog.parse(line(model: "claude-opus-5-6", type: "user")) == nil)
+    expectTrue(ClaudeTokenLog.parse(Data(#"{"type":"assistant","mess"#.utf8)) == nil, "half-written last line")
+}
+
+test("Codex log counts each reading once and splits cached from new input") {
+    func line(total: Int, input: Int, cached: Int, output: Int) -> Data {
+        Data(#"{"timestamp":"2026-12-25T19:41:38.937Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0,"total_tokens":\#(total)},"last_token_usage":{"input_tokens":\#(input),"cached_input_tokens":\#(cached),"output_tokens":\#(output),"total_tokens":\#(input + output)}}}}"#.utf8)
+    }
+    let empty = Data(#"{"timestamp":"2026-12-25T19:41:00.000Z","type":"event_msg","payload":{"type":"token_count","info":null}}"#.utf8)
+    let first = line(total: 28952, input: 28729, cached: 0, output: 223)
+    let second = line(total: 61251, input: 32206, cached: 28726, output: 93)
+    let events = CodexTokenLog.parse([empty, first, second, second])
+    expectEqual(events.map(\.usage), [
+        TokenUsage(input: 28729, cached: 0, output: 223),
+        TokenUsage(input: 3480, cached: 28726, output: 93)
+    ])
+}
+
+test("agy records give usage and date, and skip Claude models and damaged data") {
+    func varint(_ value: Int) -> [UInt8] {
+        var value = value, out: [UInt8] = []
+        repeat { out.append(UInt8(value & 0x7F) | (value > 0x7F ? 0x80 : 0)); value >>= 7 } while value > 0
+        return out
+    }
+    func number(_ field: Int, _ value: Int) -> [UInt8] { varint(field << 3) + varint(value) }
+    func bytes(_ field: Int, _ value: [UInt8]) -> [UInt8] { varint(field << 3 | 2) + varint(value.count) + value }
+    func generation(model: String) -> [UInt8] {
+        let usage = number(1, 1532) + number(2, 23005) + number(3, 180) + number(5, 158_124) + number(9, 148) + number(10, 32)
+        return bytes(1, bytes(4, usage) + bytes(19, Array(model.utf8))) + bytes(2, varint(300) + varint(301))
+    }
+    let parsed = AgyTokenLog.parseGeneration(Data(generation(model: "gemini-4-neon")))
+    expectEqual(parsed?.step, 300)
+    expectEqual(parsed?.usage, TokenUsage(input: 23005, cached: 158_124, output: 180))
+    expectTrue(AgyTokenLog.parseGeneration(Data(generation(model: "claude-opus-5-5-high"))) == nil)
+    expectTrue(AgyTokenLog.parseGeneration(Data(generation(model: "gemini-4-neon").dropLast(3))) == nil)
+    expectTrue(AgyTokenLog.parseGeneration(Data()) == nil)
+    expectEqual(AgyTokenLog.parseStepDate(Data(bytes(1, number(1, 1_797_714_653) + number(2, 854_134_000)))), Date(timeIntervalSince1970: 1_797_714_653))
+}
+
+test("Tokens are summed from each window's own start") {
+    let quota = SourceQuota(
+        fiveHour: QuotaWindow(remainingPercent: 80, resetsAt: at("2026-12-26T02:00:00Z")),
+        weekly: QuotaWindow(remainingPercent: 70, resetsAt: at("2026-12-28T06:00:00Z"))
+    )
+    expectEqual(quota.earliestWindowStart, at("2026-12-21T06:00:00Z"))
+    func event(_ date: String, _ output: Int) -> TokenEvent { TokenEvent(date: at(date), usage: TokenUsage(output: output)) }
+    let filled = quota.addingTokens(from: [
+        event("2026-12-21T05:59:59Z", 1),
+        event("2026-12-21T06:00:00Z", 10),
+        event("2026-12-25T20:59:59Z", 100),
+        event("2026-12-25T21:00:00Z", 1000)
+    ])
+    expectEqual(filled.fiveHour?.tokens?.total, 1000)
+    expectEqual(filled.weekly?.tokens?.total, 1110)
+    expectEqual(filled.fiveHour?.remainingPercent, 80)
+
+    let undated = SourceQuota(fiveHour: QuotaWindow(remainingPercent: 100, resetsAt: nil), weekly: nil)
+    expectEqual(undated.earliestWindowStart, nil)
+    expectEqual(undated.addingTokens(from: []), undated)
+}
+
+test("Token counts are short, and the dump adds them as the last column") {
+    let expected = [0: "0", 950: "950", 999: "999", 1000: "1.0K", 9949: "9.9K", 9950: "10K", 12_345: "12K", 999_499: "999K", 999_500: "1.0M", 238_000_000: "238M", 1_250_000_000: "1.2B"]
+    for (count, text) in expected { expectEqual(QuotaFormatting.formatTokenCount(count), text) }
+
+    let quota = SourceQuota(
+        fiveHour: QuotaWindow(remainingPercent: 80, resetsAt: at("2026-12-26T02:00:00Z"), tokens: TokenUsage(input: 1, cached: 2, output: 3)),
+        weekly: QuotaWindow(remainingPercent: 70, resetsAt: nil)
+    )
+    let lines = QuotaRules.formatDumpLines(states: [.claude: SourceState(value: quota)], deepSeek: SourceState())
+    expectEqual(Array(lines.prefix(2)), [
+        "Claude\t5-hour\t80% left\t2026-12-26T02:00:00Z\t6 tokens",
+        "Claude\tweekly\t70% left\tunknown\ttokens unknown"
+    ])
+}
+
 // MARK: - Summary
 
 if failures.isEmpty {

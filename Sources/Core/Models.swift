@@ -19,10 +19,13 @@ public enum QuotaSource: String, CaseIterable, Sendable, Identifiable {
 public struct QuotaWindow: Sendable, Equatable {
     public let remainingPercent: Int
     public let resetsAt: Date?
+    /// Tokens logged on this Mac since the window opened. Nil when they couldn't be counted.
+    public let tokens: TokenUsage?
 
-    public init(remainingPercent: Int, resetsAt: Date?) {
+    public init(remainingPercent: Int, resetsAt: Date?, tokens: TokenUsage? = nil) {
         self.remainingPercent = remainingPercent
         self.resetsAt = resetsAt
+        self.tokens = tokens
     }
 
     public func isReset(at now: Date) -> Bool {
