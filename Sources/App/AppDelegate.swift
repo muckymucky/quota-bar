@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if items.isEmpty { append("–", .labelColor) }
 
         if text.string != marquee.text.string { marquee.text = text }
+        marquee.width = store.menuBarWidth
         statusItem.length = 4 + gaugeWidth + 5 + marquee.intrinsicContentSize.width + 4
         button.setAccessibilityTitle("Quota Bar: " + (items.isEmpty ? "no readings" : items.map(\.text).joined(separator: ", ")))
     }

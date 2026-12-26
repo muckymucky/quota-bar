@@ -19,8 +19,7 @@ extension QuotaSeverity {
     }
 }
 
-/// One line of text that rotates slowly without end, in a space just narrower than the text.
-/// Text of `minWidth` or less stays still.
+/// One line of text that rotates slowly without end when `width` shows only part of it.
 /// Core Animation does the movement, so the app itself stays idle.
 @MainActor
 final class MarqueeView: NSView {
@@ -29,8 +28,6 @@ final class MarqueeView: NSView {
         NSAttributedString(string: " • ", attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor])
     }
 
-    private static let minWidth: CGFloat = 192
-    private static let hiddenWidth: CGFloat = 24
     private static let fade: CGFloat = 8
     private static let pointsPerSecond: CGFloat = 26
 
@@ -41,9 +38,13 @@ final class MarqueeView: NSView {
         didSet { if text != oldValue { rebuild() } }
     }
 
+    var width = MenuBarWidth.full {
+        didSet { if width != oldValue { rebuild() } }
+    }
+
     private var textWidth: CGFloat { ceil(text.size().width) }
 
-    private var visibleWidth: CGFloat { max(Self.minWidth, textWidth - Self.hiddenWidth) }
+    private var visibleWidth: CGFloat { width.visibleWidth(ofText: textWidth) }
 
     private var loopSeparator: NSAttributedString {
         let font = text.length > 0 ? text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont : nil

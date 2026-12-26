@@ -16,6 +16,7 @@ final class QuotaStore: ObservableObject {
     @Published var launchAtLogin: Bool = false
     @Published var launchAtLoginRequiresApproval: Bool = false
     @Published var launchAtLoginError: String?
+    @Published private(set) var menuBarWidth = MenuBarWidth.full
 
     var onPresentationChanged: (() -> Void)?
 
@@ -26,9 +27,11 @@ final class QuotaStore: ObservableObject {
     private static let periodicInterval: TimeInterval = 5 * 60
     private static let panelStaleInterval: TimeInterval = 60
     private static let uiTickInterval: TimeInterval = 15
+    private static let menuBarWidthKey = "menuBarWidth"
 
     init(startLiveTimers: Bool = true) {
         if startLiveTimers {
+            menuBarWidth = MenuBarWidth(rawValue: UserDefaults.standard.double(forKey: Self.menuBarWidthKey)) ?? .full
             syncLoginItemStatus()
             startTimers()
         }
@@ -160,6 +163,12 @@ final class QuotaStore: ObservableObject {
         let status = SMAppService.mainApp.status
         launchAtLogin = (status == .enabled)
         launchAtLoginRequiresApproval = (status == .requiresApproval)
+    }
+
+    func setMenuBarWidth(_ width: MenuBarWidth) {
+        menuBarWidth = width
+        UserDefaults.standard.set(width.rawValue, forKey: Self.menuBarWidthKey)
+        onPresentationChanged?()
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {

@@ -24,7 +24,7 @@ cd quota-bar
 open ~/Applications/QuotaBar.app
 ```
 
-Tick **Start at login** in the dropdown to keep it running.
+Tick **Start at login** in the dropdown to keep it running. **Menu bar width** sets how much of the text shows at once: pick a smaller one if macOS hides Quota Bar because the menu bar is full.
 
 ## Where the numbers come from
 

@@ -620,6 +620,12 @@ test("Tools are found in the usual places first, then on the inherited PATH") {
     expectEqual(find("/usr/bin/claude"), nil)
 }
 
+test("Menu bar width is a share of the text, and full still leaves some to scroll") {
+    expectEqual(MenuBarWidth.allCases.map { $0.visibleWidth(ofText: 730) }, [183, 365, 548, 706])
+    expectEqual(MenuBarWidth.quarter.visibleWidth(ofText: 200), 96)
+    expectEqual(MenuBarWidth.allCases.map { $0.visibleWidth(ofText: 192) }, [192, 192, 192, 192])
+}
+
 // MARK: - Summary
 
 if failures.isEmpty {
