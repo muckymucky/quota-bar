@@ -2,31 +2,40 @@ import Foundation
 
 public enum QuotaFormatting {
     public static func formatCountdown(until resetDate: Date, now: Date) -> String {
-        let seconds = resetDate.timeIntervalSince(now)
-        if seconds <= 0 {
-            return "reset, refreshing"
-        }
-        let totalMinutes = Int(seconds / 60)
+        resetDate <= now ? "reset, refreshing" : "resets in \(formatTimeLeft(until: resetDate, now: now))"
+    }
+
+    /// <1m, 42m, 3h 25m, 2d 17h.
+    public static func formatTimeLeft(until resetDate: Date, now: Date) -> String {
+        let totalMinutes = Int(resetDate.timeIntervalSince(now) / 60)
         if totalMinutes < 1 {
-            return "resets in <1m"
+            return "<1m"
         }
         if totalMinutes < 60 {
-            return "resets in \(totalMinutes)m"
+            return "\(totalMinutes)m"
         }
         let totalHours = totalMinutes / 60
         if totalHours < 24 {
             let minutes = totalMinutes % 60
             if minutes == 0 {
-                return "resets in \(totalHours)h"
+                return "\(totalHours)h"
             }
-            return "resets in \(totalHours)h \(minutes)m"
+            return "\(totalHours)h \(minutes)m"
         }
         let days = totalHours / 24
         let hours = totalHours % 24
         if hours == 0 {
-            return "resets in \(days)d"
+            return "\(days)d"
         }
-        return "resets in \(days)d \(hours)h"
+        return "\(days)d \(hours)h"
+    }
+
+    /// Rounded to one unit, because it is only an estimate.
+    public static func formatRunsOut(in seconds: TimeInterval) -> String {
+        if seconds < 60 { return "Running out now" }
+        let (minutes, hours) = (Int((seconds / 60).rounded()), Int((seconds / 3600).rounded()))
+        let amount = minutes < 60 ? "\(minutes)m" : hours < 48 ? "\(hours)h" : "\(Int((seconds / 86400).rounded()))d"
+        return "Runs out in about \(amount) at this rate"
     }
 
     /// 4m, 5hr 59m, 2d 2hr: for the menu bar, where space is short.

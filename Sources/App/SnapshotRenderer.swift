@@ -14,27 +14,33 @@ enum SnapshotRenderer {
         let normalStore = makeNormalStore(now: fixedNow)
         let problemsStore = makeProblemsStore(now: fixedNow)
 
-        try renderSnapshot(
-            store: normalStore,
-            dark: false,
-            timeZone: utc,
-            locale: enUS,
-            outputURL: dirURL.appendingPathComponent("normal-light.png")
-        )
-        try renderSnapshot(
-            store: normalStore,
-            dark: true,
-            timeZone: utc,
-            locale: enUS,
-            outputURL: dirURL.appendingPathComponent("normal-dark.png")
-        )
-        try renderSnapshot(
-            store: problemsStore,
-            dark: false,
-            timeZone: utc,
-            locale: enUS,
-            outputURL: dirURL.appendingPathComponent("problems-light.png")
-        )
+        for (name, store) in [("normal", normalStore), ("problems", problemsStore)] {
+            for dark in [false, true] {
+                let suffix = dark ? "dark" : "light"
+                for style in DropdownStyle.allCases {
+                    store.dropdownStyle = style
+                    try renderDropdown(
+                        store: store, dark: dark, timeZone: utc, locale: enUS,
+                        outputURL: dirURL.appendingPathComponent("\(name)-\(style.rawValue)-\(suffix).png")
+                    )
+                }
+                for style in MenuBarStyle.allCases where style != .text {
+                    let view = CompactMenuBarView()
+                    view.show(store.menuBarItems, style: style)
+                    try capture(
+                        view, size: view.intrinsicContentSize, dark: dark,
+                        outputURL: dirURL.appendingPathComponent("\(name)-menu-bar-\(style.rawValue)-\(suffix).png")
+                    )
+                }
+            }
+        }
+        for style in MenuBarStyle.allCases {
+            normalStore.menuBarStyle = style
+            try renderDropdown(
+                store: normalStore, dark: false, showsSettings: true, timeZone: utc, locale: enUS,
+                outputURL: dirURL.appendingPathComponent("settings-\(style.rawValue).png")
+            )
+        }
     }
 
     private static func makeNormalStore(now: Date) -> QuotaStore {
@@ -122,24 +128,25 @@ enum SnapshotRenderer {
         return store
     }
 
-    private static func renderSnapshot(
+    private static func renderDropdown(
         store: QuotaStore,
         dark: Bool,
+        showsSettings: Bool = false,
         timeZone: TimeZone,
         locale: Locale,
         outputURL: URL
     ) throws {
-        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let rootView = QuotaPopoverView(
             store: store,
             timeZone: timeZone,
             locale: locale,
+            showsSettings: showsSettings,
             onQuit: {}
         )
         .environment(\.colorScheme, dark ? .dark : .light)
 
         let hostingView = NSHostingView(rootView: rootView)
-        hostingView.appearance = appearance
+        hostingView.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
 
         // Compute natural height at 300 pt width
         let targetWidth: CGFloat = 300
@@ -147,7 +154,12 @@ enum SnapshotRenderer {
         hostingView.layoutSubtreeIfNeeded()
         let fittingSize = hostingView.fittingSize
         let size = NSSize(width: targetWidth, height: ceil(max(fittingSize.height, 100)))
-        hostingView.frame = NSRect(origin: .zero, size: size)
+        try capture(hostingView, size: size, dark: dark, outputURL: outputURL)
+    }
+
+    private static func capture(_ view: NSView, size: NSSize, dark: Bool, outputURL: URL) throws {
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        view.frame = NSRect(origin: .zero, size: size)
 
         // Put into an offscreen window so AppKit controls and system colors resolve with exact appearance
         let window = NSWindow(
@@ -159,8 +171,8 @@ enum SnapshotRenderer {
         window.appearance = appearance
         window.isOpaque = true
         window.backgroundColor = .windowBackgroundColor
-        window.contentView = hostingView
-        hostingView.layoutSubtreeIfNeeded()
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
 
         let scale = 2
         let pixelWidth = Int(size.width) * scale
@@ -191,7 +203,7 @@ enum SnapshotRenderer {
                 NSBezierPath(rect: NSRect(origin: .zero, size: size)).fill()
                 NSGraphicsContext.restoreGraphicsState()
             }
-            hostingView.cacheDisplay(in: hostingView.bounds, to: rep)
+            view.cacheDisplay(in: view.bounds, to: rep)
         }
 
         guard let pngData = rep.representation(using: .png, properties: [:]) else {

@@ -4,7 +4,9 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
+    private let gauge = NSImageView()
     private let marquee = MarqueeView()
+    private let compact = CompactMenuBarView()
     private var gaugeWidth: CGFloat = 0
     private var popover: NSPopover!
     private let store = QuotaStore(startLiveTimers: true)
@@ -48,17 +50,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let symbol = NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: NSFont.systemFontSize, weight: .regular)) ?? NSImage()
         gaugeWidth = ceil(symbol.size.width)
-        let gauge = NSImageView(image: symbol)
+        gauge.image = symbol
         gauge.contentTintColor = .labelColor
         gauge.translatesAutoresizingMaskIntoConstraints = false
         gauge.unregisterDraggedTypes()
         button.addSubview(gauge)
         button.addSubview(marquee)
+        compact.translatesAutoresizingMaskIntoConstraints = false
+        button.addSubview(compact)
         NSLayoutConstraint.activate([
             gauge.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 4),
             gauge.centerYAnchor.constraint(equalTo: button.centerYAnchor),
             marquee.leadingAnchor.constraint(equalTo: gauge.trailingAnchor, constant: 5),
-            marquee.centerYAnchor.constraint(equalTo: button.centerYAnchor)
+            marquee.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+            compact.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 4),
+            compact.centerYAnchor.constraint(equalTo: button.centerYAnchor)
         ])
         button.target = self
         button.action = #selector(togglePopover(_:))
@@ -80,6 +86,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateStatusItem() {
         guard let button = statusItem.button else { return }
         let items = store.menuBarItems
+        button.setAccessibilityTitle("Quota Bar: " + (items.isEmpty ? "no readings" : items.map(\.text).joined(separator: ", ")))
+
+        // With nothing to show, the gauge and a dash stand in for every style.
+        let isCompact = store.menuBarStyle != .text && !items.isEmpty
+        gauge.isHidden = isCompact
+        marquee.isHidden = isCompact
+        compact.isHidden = !isCompact
+        if isCompact {
+            compact.show(items, style: store.menuBarStyle)
+            statusItem.length = 4 + compact.intrinsicContentSize.width + 4
+            return
+        }
+
         let font = NSFont(name: "MonoLisaNF-Regular", size: 12)
             ?? .monospacedSystemFont(ofSize: 12, weight: .regular)
         let text = NSMutableAttributedString()
@@ -102,7 +121,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if text.string != marquee.text.string { marquee.text = text }
         marquee.width = store.menuBarWidth
         statusItem.length = 4 + gaugeWidth + 5 + marquee.intrinsicContentSize.width + 4
-        button.setAccessibilityTitle("Quota Bar: " + (items.isEmpty ? "no readings" : items.map(\.text).joined(separator: ", ")))
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {

@@ -16,7 +16,9 @@ final class QuotaStore: ObservableObject {
     @Published var launchAtLogin: Bool = false
     @Published var launchAtLoginRequiresApproval: Bool = false
     @Published var launchAtLoginError: String?
-    @Published private(set) var menuBarWidth = MenuBarWidth.full
+    @Published var menuBarStyle = MenuBarStyle.text
+    @Published var menuBarWidth = MenuBarWidth.full
+    @Published var dropdownStyle = DropdownStyle.detailed
 
     var onPresentationChanged: (() -> Void)?
 
@@ -27,11 +29,16 @@ final class QuotaStore: ObservableObject {
     private static let periodicInterval: TimeInterval = 5 * 60
     private static let panelStaleInterval: TimeInterval = 60
     private static let uiTickInterval: TimeInterval = 15
+    private static let menuBarStyleKey = "menuBarStyle"
     private static let menuBarWidthKey = "menuBarWidth"
+    private static let dropdownStyleKey = "dropdownStyle"
 
     init(startLiveTimers: Bool = true) {
         if startLiveTimers {
-            menuBarWidth = MenuBarWidth(rawValue: UserDefaults.standard.double(forKey: Self.menuBarWidthKey)) ?? .full
+            let saved = UserDefaults.standard
+            menuBarStyle = saved.string(forKey: Self.menuBarStyleKey).flatMap(MenuBarStyle.init) ?? .text
+            menuBarWidth = MenuBarWidth(rawValue: saved.double(forKey: Self.menuBarWidthKey)) ?? .full
+            dropdownStyle = saved.string(forKey: Self.dropdownStyleKey).flatMap(DropdownStyle.init) ?? .detailed
             syncLoginItemStatus()
             startTimers()
         }
@@ -165,9 +172,10 @@ final class QuotaStore: ObservableObject {
         launchAtLoginRequiresApproval = (status == .requiresApproval)
     }
 
-    func setMenuBarWidth(_ width: MenuBarWidth) {
-        menuBarWidth = width
-        UserDefaults.standard.set(width.rawValue, forKey: Self.menuBarWidthKey)
+    func saveDisplaySettings() {
+        UserDefaults.standard.set(menuBarStyle.rawValue, forKey: Self.menuBarStyleKey)
+        UserDefaults.standard.set(menuBarWidth.rawValue, forKey: Self.menuBarWidthKey)
+        UserDefaults.standard.set(dropdownStyle.rawValue, forKey: Self.dropdownStyleKey)
         onPresentationChanged?()
     }
 

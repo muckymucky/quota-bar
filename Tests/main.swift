@@ -626,6 +626,50 @@ test("Menu bar width is a share of the text, full still leaves some to scroll, a
     expectEqual(MenuBarWidth.allCases.map { $0.visibleWidth(ofText: 192) }, [192, 192, 192, 192, 192])
 }
 
+test("Pace compares what is left with the time left, and says when a limit runs out") {
+    let now = Date(timeIntervalSince1970: 1_798_202_695)
+    func pace(_ percent: Int, _ period: QuotaPeriod, hoursLeft: Double?) -> QuotaPace {
+        QuotaPace(
+            window: QuotaWindow(remainingPercent: percent, resetsAt: hoursLeft.map { now.addingTimeInterval($0 * 3600) }),
+            period: period, now: now
+        )
+    }
+    // Plenty left but far too fast, and little left but about to reset.
+    expectEqual(pace(64, .weekly, hoursLeft: 158).severity, .warning)
+    expectEqual(pace(64, .weekly, hoursLeft: 158).runsOutIn.map { Int($0 / 60) }, 1066)
+    expectEqual(pace(19, .weekly, hoursLeft: 14).severity, .normal)
+    expectEqual(pace(19, .weekly, hoursLeft: 14).runsOutIn, nil)
+    expectEqual(pace(9, .weekly, hoursLeft: 1).severity, .critical)
+    // Half the period left: up to 5 points behind is still fine.
+    expectEqual([45, 44].map { pace($0, .fiveHour, hoursLeft: 2.5).severity }, [.normal, .warning])
+    expectEqual(pace(50, .fiveHour, hoursLeft: 2.5).timeLeft, 0.5)
+    // Used up, a clock slightly off, and no reset time.
+    expectEqual(pace(0, .fiveHour, hoursLeft: 1).runsOutIn, 0)
+    expectEqual(pace(100, .fiveHour, hoursLeft: 5.1).timeLeft, 1)
+    expectEqual(pace(100, .fiveHour, hoursLeft: 5.1).runsOutIn, nil)
+    expectEqual(pace(20, .weekly, hoursLeft: nil).severity, .warning)
+    expectEqual(pace(20, .weekly, hoursLeft: nil).timeLeft, nil)
+}
+
+test("Run-out estimates are rounded to one unit") {
+    expectEqual([0, 19 * 60, 3599, 64_000, 50 * 3600].map { QuotaFormatting.formatRunsOut(in: $0) }, [
+        "Running out now", "Runs out in about 19m at this rate", "Runs out in about 1h at this rate",
+        "Runs out in about 18h at this rate", "Runs out in about 2d at this rate"
+    ])
+}
+
+test("A menu bar item finds each limit by its period, so a missing one keeps its place") {
+    let now = Date(timeIntervalSince1970: 1_798_202_695)
+    let quota = SourceQuota(
+        fiveHour: QuotaWindow(remainingPercent: 70, resetsAt: now.addingTimeInterval(-1)),
+        weekly: QuotaWindow(remainingPercent: 88, resetsAt: now.addingTimeInterval(65 * 3600))
+    )
+    let item = QuotaRules.menuBarItems(states: [.claude: SourceState(value: quota, lastUpdated: now)], now: now).first
+    expectEqual(item?.window(for: .fiveHour), nil)
+    expectEqual(item?.window(for: .weekly)?.remainingPercent, 88)
+    expectEqual(item?.window(for: .weekly)?.timeLeft, "2d 17h")
+}
+
 // MARK: - Summary
 
 if failures.isEmpty {

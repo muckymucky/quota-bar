@@ -11,6 +11,10 @@ public struct MenuBarWindow: Sendable, Equatable {
     public let remainingPercent: Int
     /// Time until the reset. Nil when that isn't known.
     public let countdown: String?
+    public let period: QuotaPeriod
+    public let pace: QuotaPace
+    /// The same time as `countdown`, written shorter for the stacked style.
+    public let timeLeft: String?
 
     public var severity: QuotaSeverity { QuotaRules.severity(forRemainingPercent: remainingPercent) }
     public var percentText: String { "\(remainingPercent)%" }
@@ -20,6 +24,11 @@ public struct MenuBarWindow: Sendable, Equatable {
 public struct MenuBarItem: Sendable, Equatable {
     public let source: QuotaSource
     public let windows: [MenuBarWindow]
+
+    /// Nil when that limit has no reading, or has just reset.
+    public func window(for period: QuotaPeriod) -> MenuBarWindow? {
+        windows.first { $0.period == period }
+    }
 
     public var text: String {
         ([source.displayName] + windows.map { "\($0.label) \($0.percentText)\($0.countdownText)" }).joined(separator: " ")
@@ -54,12 +63,15 @@ public enum QuotaRules {
                 return nil
             }
 
-            let windows = [("5h", quota.fiveHour), ("wk", quota.weekly)].compactMap { label, window -> MenuBarWindow? in
+            let windows = [("5h", QuotaPeriod.fiveHour, quota.fiveHour), ("wk", .weekly, quota.weekly)].compactMap { label, period, window -> MenuBarWindow? in
                 guard let window, !window.isReset(at: now) else { return nil }
                 return MenuBarWindow(
                     label: label,
                     remainingPercent: window.remainingPercent,
-                    countdown: window.resetsAt.map { QuotaFormatting.formatShortCountdown(until: $0, now: now) }
+                    countdown: window.resetsAt.map { QuotaFormatting.formatShortCountdown(until: $0, now: now) },
+                    period: period,
+                    pace: QuotaPace(window: window, period: period, now: now),
+                    timeLeft: window.resetsAt.map { QuotaFormatting.formatTimeLeft(until: $0, now: now) }
                 )
             }
             return windows.isEmpty ? nil : MenuBarItem(source: source, windows: windows)

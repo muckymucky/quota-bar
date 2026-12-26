@@ -24,7 +24,23 @@ cd quota-bar
 open ~/Applications/QuotaBar.app
 ```
 
-Tick **Start at login** in the dropdown to keep it running. **Menu bar width** sets how much of the text shows at once, and **Static** shows all of it without scrolling. Pick a smaller one if macOS hides Quota Bar because the menu bar is full.
+Click the gear in the dropdown for the settings, and tick **Start at login** there to keep it running.
+
+## Change how it looks
+
+The gear also has the styles.
+
+**Menu bar:** Text is the scrolling line above, and **Menu bar width** sets how much of it shows at once (Static shows all of it without scrolling). Stacked and Bars put the 5-hour limit above the weekly one and take less room. Pick a narrower one if macOS hides Quota Bar because the menu bar is full.
+
+<img src="docs/menu-bar-stacked.png" width="355" alt="Stacked style: two small rows of percentage and time left beside each name">
+
+<img src="docs/menu-bar-bars.png" width="253" alt="Bars style: two small bars beside each name">
+
+**Dropdown:** Detailed is the one above. The others are Lines, Numbers and Rings, where token counts and exact reset times move to a tooltip.
+
+<img src="docs/dropdown-lines.png" width="250" alt="Lines style: one line for each limit"> <img src="docs/dropdown-numbers.png" width="250" alt="Numbers style: large percentages side by side"> <img src="docs/dropdown-rings.png" width="250" alt="Rings style: the 5-hour limit around the weekly one">
+
+In every style except Text and Detailed, amber means a limit won't last until it resets if you keep using it at the same rate, and red still means under 10%. The upright mark on a bar is where even use would have left you.
 
 ## Where the numbers come from
 

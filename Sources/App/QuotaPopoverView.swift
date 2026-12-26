@@ -4,6 +4,7 @@ struct QuotaPopoverView: View {
     @ObservedObject var store: QuotaStore
     var timeZone: TimeZone = .current
     var locale: Locale = .current
+    var showsSettings = false
     var onQuit: () -> Void = { NSApp.terminate(nil) }
 
     var body: some View {
@@ -12,6 +13,7 @@ struct QuotaPopoverView: View {
                 SourceSectionView(
                     source: source,
                     state: store.states[source] ?? SourceState(),
+                    style: store.dropdownStyle,
                     now: store.now,
                     timeZone: timeZone,
                     locale: locale
@@ -26,7 +28,7 @@ struct QuotaPopoverView: View {
 
             Divider()
 
-            FooterSectionView(store: store, onQuit: onQuit)
+            FooterSectionView(store: store, showsSettings: showsSettings, onQuit: onQuit)
         }
         .padding(14)
         .frame(width: 300)
@@ -37,6 +39,7 @@ struct QuotaPopoverView: View {
 private struct SourceSectionView: View {
     let source: QuotaSource
     let state: SourceState<SourceQuota>
+    let style: DropdownStyle
     let now: Date
     let timeZone: TimeZone
     let locale: Locale
@@ -68,27 +71,8 @@ private struct SourceSectionView: View {
             }
 
             if let quota = state.value {
-                VStack(alignment: .leading, spacing: 7) {
-                    QuotaWindowRow(
-                        sourceName: source.displayName,
-                        label: "5-hour",
-                        window: quota.fiveHour,
-                        now: now,
-                        isStale: stale,
-                        timeZone: timeZone,
-                        locale: locale
-                    )
-                    QuotaWindowRow(
-                        sourceName: source.displayName,
-                        label: "Weekly",
-                        window: quota.weekly,
-                        now: now,
-                        isStale: stale,
-                        timeZone: timeZone,
-                        locale: locale
-                    )
-                }
-                .opacity(stale ? 0.72 : 1.0)
+                quotaView(quota, stale: stale)
+                    .opacity(stale ? 0.72 : 1.0)
             } else if let error = state.lastError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
@@ -100,6 +84,42 @@ private struct SourceSectionView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func quotaView(_ quota: SourceQuota, stale: Bool) -> some View {
+        let readings = [(QuotaPeriod.fiveHour, quota.fiveHour), (.weekly, quota.weekly)].map {
+            LimitReading(period: $0, window: $1, now: now, isStale: stale, timeZone: timeZone, locale: locale)
+        }
+        switch style {
+        case .detailed:
+            VStack(alignment: .leading, spacing: 7) {
+                QuotaWindowRow(
+                    sourceName: source.displayName,
+                    label: "5-hour",
+                    window: quota.fiveHour,
+                    now: now,
+                    isStale: stale,
+                    timeZone: timeZone,
+                    locale: locale
+                )
+                QuotaWindowRow(
+                    sourceName: source.displayName,
+                    label: "Weekly",
+                    window: quota.weekly,
+                    now: now,
+                    isStale: stale,
+                    timeZone: timeZone,
+                    locale: locale
+                )
+            }
+        case .lines:
+            QuotaLinesView(sourceName: source.displayName, readings: readings)
+        case .numbers:
+            QuotaNumbersView(sourceName: source.displayName, readings: readings)
+        case .rings:
+            QuotaRingsView(sourceName: source.displayName, readings: readings)
         }
     }
 }
@@ -205,19 +225,31 @@ private struct QuotaWindowRow: View {
     }
 }
 
-private struct QuotaBarTrack: View {
+struct QuotaBarTrack: View {
+    static let trackColor = Color(nsColor: .separatorColor).opacity(0.45)
+
     let fraction: Double
     let fillColor: Color
+    /// Where the bar would end if the quota were used evenly over its period.
+    var mark: Double?
 
     var body: some View {
         GeometryReader { proxy in
             let clamped = min(max(fraction, 0), 1)
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color(nsColor: .separatorColor).opacity(0.45))
+                    .fill(Self.trackColor)
                 Capsule()
                     .fill(fillColor)
                     .frame(width: max(clamped > 0 ? 4 : 0, proxy.size.width * clamped))
+                if let mark {
+                    Capsule()
+                        .fill(Color.primary)
+                        .frame(width: 2, height: 12)
+                        .padding(.horizontal, 1)
+                        .background(Color(nsColor: .windowBackgroundColor))
+                        .position(x: min(max(proxy.size.width * mark, 1), proxy.size.width - 1), y: proxy.size.height / 2)
+                }
             }
         }
         .frame(height: 6)
@@ -297,25 +329,15 @@ private struct DeepSeekSectionView: View {
 
 private struct FooterSectionView: View {
     @ObservedObject var store: QuotaStore
+    @State var showsSettings: Bool
     let onQuit: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Menu bar width")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Picker("Menu bar width", selection: Binding(
-                    get: { store.menuBarWidth },
-                    set: { store.setMenuBarWidth($0) }
-                )) {
-                    ForEach(MenuBarWidth.allCases) { Text($0.label) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.mini)
+            if showsSettings {
+                settings
+                    .padding(.bottom, 6)
             }
-            .padding(.bottom, 4)
 
             HStack(spacing: 6) {
                 Text(QuotaFormatting.formatUpdatedFooter(
@@ -350,17 +372,19 @@ private struct FooterSectionView: View {
 
                 Spacer(minLength: 4)
 
-                Toggle(isOn: Binding(
-                    get: { store.launchAtLogin },
-                    set: { store.setLaunchAtLogin($0) }
-                )) {
-                    Text("Start at login").padding(.leading, 2)
+                Button {
+                    showsSettings.toggle()
+                } label: {
+                    Image(systemName: showsSettings ? "gearshape.fill" : "gearshape")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(4)
+                        .contentShape(Rectangle())
                 }
-                .toggleStyle(.checkbox)
-                .controlSize(.mini)
-                .font(.caption)
-                .fixedSize()
-                .accessibilityLabel("Start at login")
+                .buttonStyle(.plain)
+                .padding(.vertical, -4)
+                .help(showsSettings ? "Hide settings" : "Settings")
+                .accessibilityLabel(showsSettings ? "Hide settings" : "Settings")
 
                 Button("Quit", action: onQuit)
                     .buttonStyle(.borderless)
@@ -381,6 +405,50 @@ private struct FooterSectionView: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            choice("Menu bar", $store.menuBarStyle, save: store.saveDisplaySettings) { $0.label }
+            if store.menuBarStyle == .text {
+                choice("Menu bar width", $store.menuBarWidth, save: store.saveDisplaySettings) { $0.label }
+            }
+            choice("Dropdown", $store.dropdownStyle, save: store.saveDisplaySettings) { $0.label }
+
+            Toggle(isOn: Binding(
+                get: { store.launchAtLogin },
+                set: { store.setLaunchAtLogin($0) }
+            )) {
+                Text("Start at login").padding(.leading, 2)
+            }
+            .toggleStyle(.checkbox)
+            .controlSize(.mini)
+            .font(.caption)
+            .fixedSize()
+            .accessibilityLabel("Start at login")
+        }
+    }
+
+    private func choice<Value: CaseIterable & Identifiable & Hashable>(
+        _ title: String,
+        _ selection: Binding<Value>,
+        save: @escaping () -> Void,
+        label: @escaping (Value) -> String
+    ) -> some View where Value.AllCases: RandomAccessCollection, Value.ID == Value {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Picker(title, selection: Binding(
+                get: { selection.wrappedValue },
+                set: { selection.wrappedValue = $0; save() }
+            )) {
+                ForEach(Value.allCases) { Text(label($0)) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.mini)
         }
     }
 }
