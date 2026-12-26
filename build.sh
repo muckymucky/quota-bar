@@ -6,7 +6,7 @@ BUILD_DIR="$ROOT_DIR/build"
 CACHE_DIR="$BUILD_DIR/cache"
 APP_BUNDLE="$BUILD_DIR/QuotaBar.app"
 EXECUTABLE="$APP_BUNDLE/Contents/MacOS/QuotaBar"
-TARGET="arm64-apple-macos15.0"
+TARGET="$(uname -m)-apple-macos15.0"
 
 mkdir -p "$CACHE_DIR"
 

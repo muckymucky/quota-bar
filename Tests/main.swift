@@ -608,6 +608,18 @@ test("Token counts are short, and the dump adds them as the last column") {
     ])
 }
 
+test("Tools are found in the usual places first, then on the inherited PATH") {
+    let directories = ExecutableLocator.searchDirectories(home: "/h", path: "/usr/bin:/opt/homebrew/bin:/custom")
+    expectEqual(directories.filter { $0 == "/opt/homebrew/bin" }.count, 1)
+
+    func find(_ installed: String...) -> String? {
+        ExecutableLocator.find("codex", in: directories, isExecutable: installed.contains)
+    }
+    expectEqual(find("/usr/local/bin/codex", "/h/.local/bin/codex"), "/h/.local/bin/codex")
+    expectEqual(find("/custom/codex"), "/custom/codex")
+    expectEqual(find("/usr/bin/claude"), nil)
+}
+
 // MARK: - Summary
 
 if failures.isEmpty {

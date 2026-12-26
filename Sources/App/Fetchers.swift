@@ -44,8 +44,19 @@ enum ProcessEnvironment {
         var env = ProcessInfo.processInfo.environment
         let home = homeDirectory
         env["HOME"] = home
-        env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        env["PATH"] = searchDirectories.joined(separator: ":")
         return env
+    }
+
+    private static var searchDirectories: [String] {
+        ExecutableLocator.searchDirectories(home: homeDirectory, path: ProcessInfo.processInfo.environment["PATH"])
+    }
+
+    static func executable(_ name: String) throws -> String {
+        guard let path = ExecutableLocator.find(name, in: searchDirectories) else {
+            throw FetchError.message("\(name) isn't installed")
+        }
+        return path
     }
 
     static func terminateProcess(_ process: Process) {
@@ -166,7 +177,7 @@ enum SubprocessRunner {
     }
 
     static func runCodexRateLimits(
-        executablePath: String = "/opt/homebrew/bin/codex",
+        executablePath: String,
         timeout: TimeInterval = defaultTimeout
     ) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
@@ -330,7 +341,6 @@ enum QuotaFetchers {
     }
 
     static func fetchClaude() async -> Result<SourceQuota, FetchError> {
-        let executable = "\(ProcessEnvironment.homeDirectory)/.local/bin/claude"
         let arguments = [
             "-p", "/usage",
             "--no-session-persistence",
@@ -338,6 +348,7 @@ enum QuotaFetchers {
             "--settings", #"{"disableAllHooks":true}"#
         ]
         do {
+            let executable = try ProcessEnvironment.executable("claude")
             let output = try await SubprocessRunner.runSimple(executablePath: executable, arguments: arguments)
             if output.timedOut {
                 return .failure(.message("Timed out after 30s"))
@@ -356,7 +367,7 @@ enum QuotaFetchers {
 
     static func fetchCodex() async -> Result<SourceQuota, FetchError> {
         do {
-            let output = try await SubprocessRunner.runCodexRateLimits()
+            let output = try await SubprocessRunner.runCodexRateLimits(executablePath: ProcessEnvironment.executable("codex"))
             let quota = try CodexParser.parse(output)
             return .success(TokenReader.addTokens(to: quota, source: .codex))
         } catch {
@@ -365,8 +376,8 @@ enum QuotaFetchers {
     }
 
     static func fetchGemini() async -> Result<SourceQuota, FetchError> {
-        let executable = "\(ProcessEnvironment.homeDirectory)/.local/bin/agy"
         do {
+            let executable = try ProcessEnvironment.executable("agy")
             let output = try await SubprocessRunner.runSimple(executablePath: executable, arguments: ["usage"])
             if output.timedOut {
                 return .failure(.message("Timed out after 30s"))
