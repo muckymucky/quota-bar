@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for window in item.windows {
                 append(" \(window.label) ", .secondaryLabelColor)
                 append(window.percentText, window.severity.color)
+                append(window.countdownText, .secondaryLabelColor)
             }
         }
         if items.isEmpty { append("–", .labelColor) }

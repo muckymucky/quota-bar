@@ -30,7 +30,7 @@ final class MarqueeView: NSView {
 
     private static let maxWidth: CGFloat = 160
     private static let fade: CGFloat = 8
-    private static let pointsPerSecond: CGFloat = 22
+    private static let pointsPerSecond: CGFloat = 26
 
     private let strip = CALayer()
     private var motionObserver: NSObjectProtocol?

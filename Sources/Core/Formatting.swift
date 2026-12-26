@@ -29,6 +29,15 @@ public enum QuotaFormatting {
         return "resets in \(days)d \(hours)h"
     }
 
+    /// 42m, 4h09m, 2d3h: for the menu bar, where space is short.
+    public static func formatShortCountdown(until resetDate: Date, now: Date) -> String {
+        let minutes = Int(resetDate.timeIntervalSince(now) / 60)
+        if minutes < 1 { return "<1m" }
+        if minutes < 60 { return "\(minutes)m" }
+        if minutes < 24 * 60 { return String(format: "%dh%02dm", minutes / 60, minutes % 60) }
+        return "\(minutes / 1440)d\(minutes % 1440 / 60)h"
+    }
+
     public static func formatRelativeAge(since date: Date, now: Date) -> String {
         let seconds = max(0, now.timeIntervalSince(date))
         if seconds < 60 {

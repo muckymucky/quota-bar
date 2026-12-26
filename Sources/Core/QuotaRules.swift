@@ -9,9 +9,12 @@ public enum QuotaSeverity: Sendable, Equatable {
 public struct MenuBarWindow: Sendable, Equatable {
     public let label: String
     public let remainingPercent: Int
+    /// Time until the reset. Nil when that isn't known.
+    public let countdown: String?
 
     public var severity: QuotaSeverity { QuotaRules.severity(forRemainingPercent: remainingPercent) }
     public var percentText: String { "\(remainingPercent)%" }
+    public var countdownText: String { countdown.map { " ↻\($0)" } ?? "" }
 }
 
 public struct MenuBarItem: Sendable, Equatable {
@@ -19,7 +22,7 @@ public struct MenuBarItem: Sendable, Equatable {
     public let windows: [MenuBarWindow]
 
     public var text: String {
-        ([source.displayName] + windows.map { "\($0.label) \($0.percentText)" }).joined(separator: " ")
+        ([source.displayName] + windows.map { "\($0.label) \($0.percentText)\($0.countdownText)" }).joined(separator: " ")
     }
 }
 
@@ -53,7 +56,11 @@ public enum QuotaRules {
 
             let windows = [("5h", quota.fiveHour), ("wk", quota.weekly)].compactMap { label, window -> MenuBarWindow? in
                 guard let window, !window.isReset(at: now) else { return nil }
-                return MenuBarWindow(label: label, remainingPercent: window.remainingPercent)
+                return MenuBarWindow(
+                    label: label,
+                    remainingPercent: window.remainingPercent,
+                    countdown: window.resetsAt.map { QuotaFormatting.formatShortCountdown(until: $0, now: now) }
+                )
             }
             return windows.isEmpty ? nil : MenuBarItem(source: source, windows: windows)
         }
