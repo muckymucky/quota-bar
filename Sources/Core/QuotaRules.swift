@@ -6,14 +6,21 @@ public enum QuotaSeverity: Sendable, Equatable {
     case critical  // < 10% remaining (red)
 }
 
-public struct MenuBarItem: Sendable, Equatable {
-    public let source: QuotaSource
+public struct MenuBarWindow: Sendable, Equatable {
+    public let label: String
     public let remainingPercent: Int
-    public let isWeekly: Bool
 
     public var severity: QuotaSeverity { QuotaRules.severity(forRemainingPercent: remainingPercent) }
-    public var percentText: String { "\(remainingPercent)%" + (isWeekly ? " wk" : "") }
-    public var text: String { "\(source.displayName) \(percentText)" }
+    public var percentText: String { "\(remainingPercent)%" }
+}
+
+public struct MenuBarItem: Sendable, Equatable {
+    public let source: QuotaSource
+    public let windows: [MenuBarWindow]
+
+    public var text: String {
+        ([source.displayName] + windows.map { "\($0.label) \($0.percentText)" }).joined(separator: " ")
+    }
 }
 
 public enum QuotaRules {
@@ -31,8 +38,7 @@ public enum QuotaRules {
         return .normal
     }
 
-    /// Every source with a usable reading, in a fixed order. Shows the 5-hour window,
-    /// or the weekly one when that is low and tighter, or is the only one.
+    /// Every source with a usable reading, in a fixed order, without windows that have already reset.
     public static func menuBarItems(
         states: [QuotaSource: SourceState<SourceQuota>],
         now: Date
@@ -41,20 +47,15 @@ public enum QuotaRules {
             guard let state = states[source],
                   state.lastError == nil,
                   let quota = state.value,
-                  !state.isExpired(at: now, maxAge: staleThresholdSeconds),
-                  quota.fiveHour?.isReset(at: now) != true else {
+                  !state.isExpired(at: now, maxAge: staleThresholdSeconds) else {
                 return nil
             }
 
-            if let weekly = quota.weekly,
-               !weekly.isReset(at: now),
-               weekly.remainingPercent < quota.fiveHour?.remainingPercent ?? .max,
-               quota.fiveHour == nil || severity(forRemainingPercent: weekly.remainingPercent) != .normal {
-                return MenuBarItem(source: source, remainingPercent: weekly.remainingPercent, isWeekly: true)
+            let windows = [("5h", quota.fiveHour), ("wk", quota.weekly)].compactMap { label, window -> MenuBarWindow? in
+                guard let window, !window.isReset(at: now) else { return nil }
+                return MenuBarWindow(label: label, remainingPercent: window.remainingPercent)
             }
-            return quota.fiveHour.map {
-                MenuBarItem(source: source, remainingPercent: $0.remainingPercent, isWeekly: false)
-            }
+            return windows.isEmpty ? nil : MenuBarItem(source: source, windows: windows)
         }
     }
 

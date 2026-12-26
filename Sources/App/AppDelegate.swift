@@ -90,8 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         for item in items {
             if text.length > 0 { text.append(MarqueeView.separator(font: font)) }
-            append("\(item.source.displayName) ", .labelColor)
-            append(item.percentText, item.severity.color)
+            append(item.source.displayName, .labelColor)
+            for window in item.windows {
+                append(" \(window.label) ", .secondaryLabelColor)
+                append(window.percentText, window.severity.color)
+            }
         }
         if items.isEmpty { append("–", .labelColor) }
 

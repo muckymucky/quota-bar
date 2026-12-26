@@ -28,9 +28,9 @@ final class MarqueeView: NSView {
         NSAttributedString(string: " • ", attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor])
     }
 
-    private static let maxWidth: CGFloat = 120
+    private static let maxWidth: CGFloat = 160
     private static let fade: CGFloat = 8
-    private static let pointsPerSecond: CGFloat = 18
+    private static let pointsPerSecond: CGFloat = 22
 
     private let strip = CALayer()
     private var motionObserver: NSObjectProtocol?
