@@ -6,6 +6,8 @@ public enum MenuBarWidth: Double, CaseIterable, Identifiable, Sendable {
     case half = 0.5
     case threeQuarters = 0.75
     case full = 1
+    /// All the text, standing still. The raw value is only what gets saved, not a share.
+    case noScroll = 2
 
     /// Text this narrow is always shown whole.
     private static let alwaysWhole: CGFloat = 192
@@ -21,11 +23,12 @@ public enum MenuBarWidth: Double, CaseIterable, Identifiable, Sendable {
         case .half: "½"
         case .threeQuarters: "¾"
         case .full: "Full"
+        case .noScroll: "Static"
         }
     }
 
     public func visibleWidth(ofText textWidth: CGFloat) -> CGFloat {
-        guard textWidth > Self.alwaysWhole else { return textWidth }
+        guard self != .noScroll, textWidth > Self.alwaysWhole else { return textWidth }
         return max(Self.narrowest, min((textWidth * rawValue).rounded(.up), textWidth - Self.hidden))
     }
 }

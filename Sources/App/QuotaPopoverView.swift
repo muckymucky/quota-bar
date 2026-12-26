@@ -301,11 +301,10 @@ private struct FooterSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Menu bar width")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
                 Picker("Menu bar width", selection: Binding(
                     get: { store.menuBarWidth },
                     set: { store.setMenuBarWidth($0) }
@@ -315,7 +314,6 @@ private struct FooterSectionView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.mini)
-                .fixedSize()
             }
             .padding(.bottom, 4)
 
