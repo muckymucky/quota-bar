@@ -300,7 +300,7 @@ private struct FooterSectionView: View {
     let onQuit: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text(QuotaFormatting.formatUpdatedFooter(
                     since: store.lastRefreshFinishedAt,
@@ -309,12 +309,11 @@ private struct FooterSectionView: View {
                 ))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-
-                Spacer()
+                .lineLimit(1)
 
                 if store.isRefreshing {
                     ProgressView()
-                        .controlSize(.small)
+                        .controlSize(.mini)
                         .accessibilityLabel("Refreshing quotas")
                 } else {
                     Button {
@@ -324,20 +323,23 @@ private struct FooterSectionView: View {
                     }
                     .buttonStyle(.borderless)
                     .help("Refresh now")
+                    .controlSize(.small)
                     .accessibilityLabel("Refresh quotas")
                 }
-            }
 
-            HStack {
-                Toggle("Start at login", isOn: Binding(
+                Spacer(minLength: 4)
+
+                Toggle(isOn: Binding(
                     get: { store.launchAtLogin },
                     set: { store.setLaunchAtLogin($0) }
-                ))
+                )) {
+                    Text("Start at login").padding(.leading, 2)
+                }
                 .toggleStyle(.checkbox)
+                .controlSize(.mini)
                 .font(.caption)
+                .fixedSize()
                 .accessibilityLabel("Start at login")
-
-                Spacer()
 
                 Button("Quit", action: onQuit)
                     .buttonStyle(.borderless)
