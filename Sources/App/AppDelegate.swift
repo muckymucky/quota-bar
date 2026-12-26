@@ -92,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if text.length > 0 { text.append(MarqueeView.separator(font: font)) }
             append(item.source.displayName, .labelColor)
             for window in item.windows {
-                append(" \(window.label) ", .secondaryLabelColor)
+                append(" ", .labelColor)
                 append(window.percentText, window.severity.color)
                 append(window.countdownText, .secondaryLabelColor)
             }
