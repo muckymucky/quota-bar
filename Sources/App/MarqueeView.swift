@@ -19,7 +19,8 @@ extension QuotaSeverity {
     }
 }
 
-/// One line of text that rotates slowly without end when it is wider than `maxWidth`.
+/// One line of text that rotates slowly without end, in a space just narrower than the text.
+/// Text of `minWidth` or less stays still.
 /// Core Animation does the movement, so the app itself stays idle.
 @MainActor
 final class MarqueeView: NSView {
@@ -28,7 +29,8 @@ final class MarqueeView: NSView {
         NSAttributedString(string: " • ", attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor])
     }
 
-    private static let maxWidth: CGFloat = 192
+    private static let minWidth: CGFloat = 192
+    private static let hiddenWidth: CGFloat = 24
     private static let fade: CGFloat = 8
     private static let pointsPerSecond: CGFloat = 26
 
@@ -41,6 +43,8 @@ final class MarqueeView: NSView {
 
     private var textWidth: CGFloat { ceil(text.size().width) }
 
+    private var visibleWidth: CGFloat { max(Self.minWidth, textWidth - Self.hiddenWidth) }
+
     private var loopSeparator: NSAttributedString {
         let font = text.length > 0 ? text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont : nil
         return Self.separator(font: font ?? .systemFont(ofSize: NSFont.systemFontSize))
@@ -50,12 +54,12 @@ final class MarqueeView: NSView {
     private var loopWidth: CGFloat { ceil(textWidth + loopSeparator.size().width) }
 
     private var slides: Bool {
-        textWidth > Self.maxWidth && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        textWidth > visibleWidth && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
     /// With Reduce Motion on, all the text is shown and nothing moves.
     override var intrinsicContentSize: NSSize {
-        NSSize(width: slides ? Self.maxWidth : textWidth, height: ceil(text.size().height))
+        NSSize(width: slides ? visibleWidth : textWidth, height: ceil(text.size().height))
     }
 
     override init(frame: NSRect) {
