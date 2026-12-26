@@ -301,7 +301,7 @@ private struct FooterSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Text(QuotaFormatting.formatUpdatedFooter(
                     since: store.lastRefreshFinishedAt,
                     now: store.now,
@@ -320,10 +320,15 @@ private struct FooterSectionView: View {
                         Task { await store.refresh() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
+                            .font(.caption2.weight(.semibold))
+                            .offset(y: -1)
+                            .foregroundStyle(.secondary)
+                            .padding(4)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
+                    .padding(-4)
                     .help("Refresh now")
-                    .controlSize(.small)
                     .accessibilityLabel("Refresh quotas")
                 }
 
