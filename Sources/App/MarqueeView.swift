@@ -19,15 +19,18 @@ extension QuotaSeverity {
     }
 }
 
-/// One line of text that slides slowly, like a music player's title, when it is wider than `maxWidth`.
+/// One line of text that rotates slowly without end when it is wider than `maxWidth`.
 /// Core Animation does the movement, so the app itself stays idle.
 @MainActor
 final class MarqueeView: NSView {
+    /// Goes between items, and between the last and the first, so the loop has no visible seam.
+    static func separator(font: NSFont) -> NSAttributedString {
+        NSAttributedString(string: " • ", attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor])
+    }
+
     private static let maxWidth: CGFloat = 120
-    private static let gap: CGFloat = 28
     private static let fade: CGFloat = 8
     private static let pointsPerSecond: CGFloat = 18
-    private static let holdSeconds: CFTimeInterval = 3
 
     private let strip = CALayer()
     private var motionObserver: NSObjectProtocol?
@@ -37,6 +40,14 @@ final class MarqueeView: NSView {
     }
 
     private var textWidth: CGFloat { ceil(text.size().width) }
+
+    private var loopSeparator: NSAttributedString {
+        let font = text.length > 0 ? text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont : nil
+        return Self.separator(font: font ?? .systemFont(ofSize: NSFont.systemFontSize))
+    }
+
+    /// How far the strip moves before it looks the same again.
+    private var loopWidth: CGFloat { ceil(textWidth + loopSeparator.size().width) }
 
     private var slides: Bool {
         textWidth > Self.maxWidth && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -84,11 +95,12 @@ final class MarqueeView: NSView {
     private func drawStrip() {
         guard strip.bounds.width > 0 else { return }
         let scale = window?.backingScaleFactor ?? 2
-        let copies = slides ? [0, textWidth + Self.gap] : [0]
-        let text = text
+        let parts: [(CGFloat, NSAttributedString)] = slides
+            ? [(0, text), (textWidth, loopSeparator), (loopWidth, text)]
+            : [(0, text)]
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let image = NSImage(size: strip.bounds.size, flipped: false) { _ in
-                for x in copies { text.draw(at: NSPoint(x: x, y: 0)) }
+                for (x, part) in parts { part.draw(at: NSPoint(x: x, y: 0)) }
                 return true
             }
             strip.contentsScale = scale
@@ -102,7 +114,9 @@ final class MarqueeView: NSView {
     private func rebuild() {
         invalidateIntrinsicContentSize()
         let size = intrinsicContentSize
-        let distance = textWidth + Self.gap
+        let distance = loopWidth
+        // Carry on from the same place, so a new percentage doesn't jump back to the start.
+        let offset = -(strip.presentation()?.value(forKeyPath: "transform.translation.x") as? CGFloat ?? 0)
         strip.removeAnimation(forKey: "slide")
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -112,12 +126,11 @@ final class MarqueeView: NSView {
         layer?.mask = nil
         guard slides, window != nil else { return }
 
-        let slideSeconds = CFTimeInterval(distance / Self.pointsPerSecond)
-        let total = Self.holdSeconds + slideSeconds
-        let slide = CAKeyframeAnimation(keyPath: "transform.translation.x")
-        slide.values = [0, 0, -distance]
-        slide.keyTimes = [0, NSNumber(value: Self.holdSeconds / total), 1]
-        slide.duration = total
+        let slide = CABasicAnimation(keyPath: "transform.translation.x")
+        slide.fromValue = 0
+        slide.toValue = -distance
+        slide.duration = CFTimeInterval(distance / Self.pointsPerSecond)
+        slide.timeOffset = CFTimeInterval(offset.truncatingRemainder(dividingBy: distance) / Self.pointsPerSecond)
         slide.repeatCount = .infinity
         slide.isRemovedOnCompletion = false
         strip.add(slide, forKey: "slide")

@@ -80,7 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateStatusItem() {
         guard let button = statusItem.button else { return }
         let items = store.menuBarItems
-        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        let font = NSFont(name: "MonoLisaNF-Regular", size: 12)
+            ?? .monospacedSystemFont(ofSize: 12, weight: .regular)
         let text = NSMutableAttributedString()
 
         func append(_ string: String, _ color: NSColor) {
@@ -88,13 +89,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         for item in items {
-            if text.length > 0 { append("   ", .labelColor) }
+            if text.length > 0 { text.append(MarqueeView.separator(font: font)) }
             append("\(item.source.displayName) ", .labelColor)
             append(item.percentText, item.severity.color)
         }
         if items.isEmpty { append("–", .labelColor) }
 
-        // Setting the same text again would restart the slide.
         if text.string != marquee.text.string { marquee.text = text }
         statusItem.length = 4 + gaugeWidth + 5 + marquee.intrinsicContentSize.width + 4
         button.setAccessibilityTitle("Quota Bar: " + (items.isEmpty ? "no readings" : items.map(\.text).joined(separator: ", ")))
