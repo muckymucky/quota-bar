@@ -2,7 +2,7 @@
 
 Native macOS menu bar app showing remaining AI quota for Claude, Codex, Gemini (`agy`), and DeepSeek balance.
 
-The menu bar text rotates through Claude, Codex and Gemini without stopping, in MonoLisa if it is installed. Each percentage is green from 25% left, amber below 25% and red below 10%. Each agent shows its 5-hour (`5h`) and weekly (`wk`) windows, with the time until each resets after `↻`. With Reduce Motion on, the text stays still at full width.
+The menu bar text rotates through Claude, Codex and Gemini without stopping, in MonoLisa if it is installed. Each percentage is green from 25% left, amber below 25% and red below 10%. Each agent shows its 5-hour (`5h`) and weekly (`wk`) windows, with the time until each resets after it. With Reduce Motion on, the text stays still at full width.
 
 ## Build & Test
 

@@ -14,7 +14,7 @@ public struct MenuBarWindow: Sendable, Equatable {
 
     public var severity: QuotaSeverity { QuotaRules.severity(forRemainingPercent: remainingPercent) }
     public var percentText: String { "\(remainingPercent)%" }
-    public var countdownText: String { countdown.map { " ↻\($0)" } ?? "" }
+    public var countdownText: String { countdown.map { " \($0)" } ?? "" }
 }
 
 public struct MenuBarItem: Sendable, Equatable {
