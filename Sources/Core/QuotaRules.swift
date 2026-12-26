@@ -1,23 +1,19 @@
 import Foundation
 
 public enum QuotaSeverity: Sendable, Equatable {
-    case normal
-    case warning   // < 25% remaining (orange)
+    case normal    // green
+    case warning   // < 25% remaining (amber)
     case critical  // < 10% remaining (red)
 }
 
-public struct MenuBarPresentation: Sendable, Equatable {
-    public let title: String
-    public let severity: QuotaSeverity
-    public let source: QuotaSource?
-    public let remainingPercent: Int?
+public struct MenuBarItem: Sendable, Equatable {
+    public let source: QuotaSource
+    public let remainingPercent: Int
+    public let isWeekly: Bool
 
-    public init(title: String, severity: QuotaSeverity, source: QuotaSource?, remainingPercent: Int?) {
-        self.title = title
-        self.severity = severity
-        self.source = source
-        self.remainingPercent = remainingPercent
-    }
+    public var severity: QuotaSeverity { QuotaRules.severity(forRemainingPercent: remainingPercent) }
+    public var percentText: String { "\(remainingPercent)%" + (isWeekly ? " wk" : "") }
+    public var text: String { "\(source.displayName) \(percentText)" }
 }
 
 public enum QuotaRules {
@@ -35,41 +31,31 @@ public enum QuotaRules {
         return .normal
     }
 
-    public static func menuBarPresentation(
+    /// Every source with a usable reading, in a fixed order. Shows the 5-hour window,
+    /// or the weekly one when that is low and tighter, or is the only one.
+    public static func menuBarItems(
         states: [QuotaSource: SourceState<SourceQuota>],
         now: Date
-    ) -> MenuBarPresentation {
-        var best: (source: QuotaSource, percent: Int)?
-
-        for source in QuotaSource.allCases {
+    ) -> [MenuBarItem] {
+        QuotaSource.allCases.compactMap { source in
             guard let state = states[source],
                   state.lastError == nil,
                   let quota = state.value,
                   !state.isExpired(at: now, maxAge: staleThresholdSeconds),
-                  let fiveHour = quota.fiveHour,
-                  !fiveHour.isReset(at: now) else {
-                continue
+                  quota.fiveHour?.isReset(at: now) != true else {
+                return nil
             }
 
-            if let currentBest = best {
-                if fiveHour.remainingPercent < currentBest.percent {
-                    best = (source, fiveHour.remainingPercent)
-                }
-            } else {
-                best = (source, fiveHour.remainingPercent)
+            if let weekly = quota.weekly,
+               !weekly.isReset(at: now),
+               weekly.remainingPercent < quota.fiveHour?.remainingPercent ?? .max,
+               quota.fiveHour == nil || severity(forRemainingPercent: weekly.remainingPercent) != .normal {
+                return MenuBarItem(source: source, remainingPercent: weekly.remainingPercent, isWeekly: true)
+            }
+            return quota.fiveHour.map {
+                MenuBarItem(source: source, remainingPercent: $0.remainingPercent, isWeekly: false)
             }
         }
-
-        guard let chosen = best else {
-            return MenuBarPresentation(title: "–", severity: .normal, source: nil, remainingPercent: nil)
-        }
-
-        return MenuBarPresentation(
-            title: "\(chosen.source.displayName) \(chosen.percent)%",
-            severity: severity(forRemainingPercent: chosen.percent),
-            source: chosen.source,
-            remainingPercent: chosen.percent
-        )
     }
 
     public static func formatDumpLines(

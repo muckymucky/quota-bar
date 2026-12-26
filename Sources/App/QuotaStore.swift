@@ -34,8 +34,8 @@ final class QuotaStore: ObservableObject {
         }
     }
 
-    var menuBarPresentation: MenuBarPresentation {
-        QuotaRules.menuBarPresentation(states: states, now: now)
+    var menuBarItems: [MenuBarItem] {
+        QuotaRules.menuBarItems(states: states, now: now)
     }
 
     func startTimers() {

@@ -374,6 +374,8 @@ public enum AgyParser {
 
             let label = columns[1].lowercased()
             let percentField = columns[2]
+            // agy sometimes prints this for the 5-hour limit once the weekly one is used up.
+            if percentField == "disabled" { continue }
             guard percentField.hasSuffix("%") else {
                 throw ParseError.malformedData("Invalid percentage in agy output")
             }

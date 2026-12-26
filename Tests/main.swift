@@ -332,6 +332,15 @@ test("agy fails when Gemini Models rows are missing even if other models exist")
     }
 }
 
+test("agy keeps the weekly reading when the 5-hour limit is disabled, and the menu bar shows it") {
+    let quota = try AgyParser.parse("Gemini Models\tWeekly Limit Remaining\t0%\t2026-12-26T02:53:09Z\nGemini Models\tFive Hour Limit Remaining\tdisabled\t")
+    expectEqual(quota.fiveHour, nil)
+    expectEqual(quota.weekly?.remainingPercent, 0)
+
+    let items = QuotaRules.menuBarItems(states: [.gemini: SourceState(value: quota, lastUpdated: fixedNow)], now: fixedNow)
+    expectEqual(items.map(\.text), ["Gemini 0% wk"])
+}
+
 test("agy rejects out-of-range percentage, empty and garbage input") {
     expectThrowsError(.percentageOutOfRange(101)) {
         _ = try AgyParser.parse("Gemini Models\tFive Hour Limit Remaining\t101%\t2026-12-25T16:30:19Z")
@@ -392,41 +401,45 @@ test("DeepSeek settings parser extracts API_KEY and fails cleanly when missing")
 
 // MARK: - 6. Menu Bar Title, Thresholds, Staleness & Reset Rules
 
-test("Menu bar title picks lowest 5-hour remaining percentage") {
+test("Menu bar shows every source in a fixed order, each with its own severity") {
     let fresh = fixedNow.addingTimeInterval(-60)
     let future = fixedNow.addingTimeInterval(3600)
-    let states: [QuotaSource: SourceState<SourceQuota>] = [
-        .claude: SourceState(
-            value: SourceQuota(
-                fiveHour: QuotaWindow(remainingPercent: 84, resetsAt: future),
-                weekly: QuotaWindow(remainingPercent: 5, resetsAt: future) // weekly ignored for title
-            ),
-            lastUpdated: fresh
-        ),
-        .codex: SourceState(
-            value: SourceQuota(
-                fiveHour: QuotaWindow(remainingPercent: 23, resetsAt: future),
-                weekly: QuotaWindow(remainingPercent: 72, resetsAt: future)
-            ),
-            lastUpdated: fresh
-        ),
-        .gemini: SourceState(
-            value: SourceQuota(
-                fiveHour: QuotaWindow(remainingPercent: 95, resetsAt: future),
-                weekly: QuotaWindow(remainingPercent: 83, resetsAt: future)
-            ),
+    func state(_ fiveHour: Int, _ weekly: QuotaWindow?) -> SourceState<SourceQuota> {
+        SourceState(
+            value: SourceQuota(fiveHour: QuotaWindow(remainingPercent: fiveHour, resetsAt: future), weekly: weekly),
             lastUpdated: fresh
         )
-    ]
+    }
 
-    let title = QuotaRules.menuBarPresentation(states: states, now: fixedNow)
-    expectEqual(title.title, "Codex 23%")
-    expectEqual(title.severity, .warning)
-    expectEqual(title.source, .codex)
-    expectEqual(title.remainingPercent, 23)
+    let items = QuotaRules.menuBarItems(states: [
+        .claude: state(84, QuotaWindow(remainingPercent: 60, resetsAt: future)), // weekly lower, but not low
+        .codex: state(9, QuotaWindow(remainingPercent: 24, resetsAt: future)),   // weekly low, 5-hour lower
+        .gemini: state(23, nil)
+    ], now: fixedNow)
+    expectEqual(items.map(\.text), ["Claude 84%", "Codex 9%", "Gemini 23%"])
+    expectEqual(items.map(\.severity), [.normal, .critical, .warning])
 }
 
-test("Menu bar severity edges: 25 normal, 24 orange, 10 orange, 9 red") {
+test("Menu bar shows the weekly window when it is low and tighter than the 5-hour one") {
+    let future = fixedNow.addingTimeInterval(3600)
+    func items(weekly: Int, resetsAt: Date) -> [MenuBarItem] {
+        QuotaRules.menuBarItems(states: [
+            .gemini: SourceState(
+                value: SourceQuota(
+                    fiveHour: QuotaWindow(remainingPercent: 81, resetsAt: future),
+                    weekly: QuotaWindow(remainingPercent: weekly, resetsAt: resetsAt)
+                ),
+                lastUpdated: fixedNow
+            )
+        ], now: fixedNow)
+    }
+    expectEqual(items(weekly: 0, resetsAt: future).map(\.text), ["Gemini 0% wk"])
+    expectEqual(items(weekly: 0, resetsAt: future).map(\.severity), [.critical])
+    expectEqual(items(weekly: 25, resetsAt: future).map(\.text), ["Gemini 81%"])
+    expectEqual(items(weekly: 0, resetsAt: fixedNow).map(\.text), ["Gemini 81%"], "weekly already reset")
+}
+
+test("Menu bar severity edges: 25 green, 24 amber, 10 amber, 9 red") {
     expectEqual(QuotaRules.severity(forRemainingPercent: 25), .normal)
     expectEqual(QuotaRules.severity(forRemainingPercent: 24), .warning)
     expectEqual(QuotaRules.severity(forRemainingPercent: 10), .warning)
@@ -459,10 +472,7 @@ test("Menu bar skips failed, stale (>15 min), and already-reset readings") {
         )
     ]
 
-    let noneUsable = QuotaRules.menuBarPresentation(states: states, now: fixedNow)
-    expectEqual(noneUsable.title, "–")
-    expectEqual(noneUsable.severity, .normal)
-    expectEqual(noneUsable.source, nil)
+    expectEqual(QuotaRules.menuBarItems(states: states, now: fixedNow), [])
 
     // Exactly 15 min old (900 s) is NOT older than 15 min -> still usable
     var edgeStates = states
@@ -471,9 +481,9 @@ test("Menu bar skips failed, stale (>15 min), and already-reset readings") {
         lastUpdated: fixedNow.addingTimeInterval(-(15 * 60)),
         lastError: nil
     )
-    let atBoundary = QuotaRules.menuBarPresentation(states: edgeStates, now: fixedNow)
-    expectEqual(atBoundary.title, "Codex 9%")
-    expectEqual(atBoundary.severity, .critical)
+    let atBoundary = QuotaRules.menuBarItems(states: edgeStates, now: fixedNow)
+    expectEqual(atBoundary.map(\.text), ["Codex 9%"])
+    expectEqual(atBoundary.map(\.severity), [.critical])
 }
 
 // MARK: - 7. Countdown & Relative Age Formatting

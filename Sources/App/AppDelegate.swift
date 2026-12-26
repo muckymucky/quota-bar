@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
+    private let marquee = MarqueeView()
+    private var gaugeWidth: CGFloat = 0
     private var popover: NSPopover!
     private let store = QuotaStore(startLiveTimers: true)
     private var wakeObserver: NSObjectProtocol?
@@ -42,7 +44,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         guard let button = statusItem.button else { return }
-        button.imagePosition = .imageLeading
+        marquee.translatesAutoresizingMaskIntoConstraints = false
+        let symbol = NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: NSFont.systemFontSize, weight: .regular)) ?? NSImage()
+        gaugeWidth = ceil(symbol.size.width)
+        let gauge = NSImageView(image: symbol)
+        gauge.contentTintColor = .labelColor
+        gauge.translatesAutoresizingMaskIntoConstraints = false
+        gauge.unregisterDraggedTypes()
+        button.addSubview(gauge)
+        button.addSubview(marquee)
+        NSLayoutConstraint.activate([
+            gauge.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 4),
+            gauge.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+            marquee.leadingAnchor.constraint(equalTo: gauge.trailingAnchor, constant: 5),
+            marquee.centerYAnchor.constraint(equalTo: button.centerYAnchor)
+        ])
         button.target = self
         button.action = #selector(togglePopover(_:))
         button.setAccessibilityLabel("Quota Bar")
@@ -62,47 +79,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateStatusItem() {
         guard let button = statusItem.button else { return }
-        let presentation = store.menuBarPresentation
-
+        let items = store.menuBarItems
         let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        var attributes: [NSAttributedString.Key: Any] = [.font: font]
+        let text = NSMutableAttributedString()
 
-        let accentColor: NSColor?
-        switch presentation.severity {
-        case .normal:
-            accentColor = nil
-        case .warning:
-            accentColor = .systemOrange
-        case .critical:
-            accentColor = .systemRed
+        func append(_ string: String, _ color: NSColor) {
+            text.append(NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color]))
         }
 
-        if let accentColor {
-            attributes[.foregroundColor] = accentColor
+        for item in items {
+            if text.length > 0 { append("   ", .labelColor) }
+            append("\(item.source.displayName) ", .labelColor)
+            append(item.percentText, item.severity.color)
         }
+        if items.isEmpty { append("–", .labelColor) }
 
-        button.contentTintColor = nil
-        button.image = makeGaugeImage(color: accentColor)
-        button.attributedTitle = NSAttributedString(string: " " + presentation.title, attributes: attributes)
-        button.setAccessibilityTitle("Quota Bar: \(presentation.title)")
-    }
-
-    private func makeGaugeImage(color: NSColor?) -> NSImage? {
-        let baseImage = NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: "Quota Bar")
-            ?? NSImage(systemSymbolName: "gauge", accessibilityDescription: "Quota Bar")
-        guard let baseImage else { return nil }
-
-        let sizeConfig = NSImage.SymbolConfiguration(pointSize: NSFont.systemFontSize, weight: .regular)
-        if let color {
-            let colorConfig = NSImage.SymbolConfiguration(paletteColors: [color])
-            let configured = baseImage.withSymbolConfiguration(sizeConfig.applying(colorConfig)) ?? baseImage
-            configured.isTemplate = false
-            return configured
-        } else {
-            let configured = baseImage.withSymbolConfiguration(sizeConfig) ?? baseImage
-            configured.isTemplate = true
-            return configured
-        }
+        // Setting the same text again would restart the slide.
+        if text.string != marquee.text.string { marquee.text = text }
+        statusItem.length = 4 + gaugeWidth + 5 + marquee.intrinsicContentSize.width + 4
+        button.setAccessibilityTitle("Quota Bar: " + (items.isEmpty ? "no readings" : items.map(\.text).joined(separator: ", ")))
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {

@@ -184,11 +184,7 @@ private struct QuotaWindowRow: View {
         if isStale {
             return .secondary
         }
-        switch severity {
-        case .critical: return .red
-        case .warning: return .orange
-        case .normal: return .accentColor
-        }
+        return Color(nsColor: severity.color)
     }
 
     private func textColor(for severity: QuotaSeverity) -> Color {
@@ -196,8 +192,7 @@ private struct QuotaWindowRow: View {
             return .secondary
         }
         switch severity {
-        case .critical: return .red
-        case .warning: return .orange
+        case .critical, .warning: return Color(nsColor: severity.color)
         case .normal: return .primary
         }
     }
